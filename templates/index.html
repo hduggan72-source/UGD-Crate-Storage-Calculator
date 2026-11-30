@@ -3189,6 +3189,38 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
         });
     }
 
+    // The schematic canvas is only drawn on page load and on input events. If it is
+    // blank when an export captures it, redraw it first so the export never
+    // contains an empty (fully transparent) schematic.
+    function ensureSchematicDrawn() {
+        const c = document.getElementById('sheet');
+        if (!c || typeof renderSheet !== 'function') return;
+        try {
+            const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+            for (let i = 3; i < d.length; i += 28) { if (d[i] !== 0) return; }   // has content
+        } catch (e) { return; }
+        renderSheet();
+    }
+
+    // Schematic image for the Report PDF, sized to fit the server's 500,000-byte
+    // form limit. Prefers WebP; if the browser can't encode WebP it returns PNG
+    // instead, which is scaled down step by step until it fits.
+    function getSchematicDataURL(canvas) {
+        const LIMIT = 350000;   // leaves ~150KB of the 500,000-byte limit for the other form fields
+        const first = canvas.toDataURL('image/webp', 0.85);
+        if (first.startsWith('data:image/webp') || first.length <= LIMIT) return first;
+        let last = first;
+        for (const scale of [0.75, 0.5, 0.35, 0.25]) {
+            const t = document.createElement('canvas');
+            t.width  = Math.round(canvas.width  * scale);
+            t.height = Math.round(canvas.height * scale);
+            t.getContext('2d').drawImage(canvas, 0, 0, t.width, t.height);
+            last = t.toDataURL('image/png');
+            if (last.length <= LIMIT) return last;
+        }
+        return last;
+    }
+
     // Bundles the non-pricing exports into one flat ZIP. Quote PDF, CS Export
     // (price CSV), the Details PDF and the Project JSON are deliberately NOT included.
     async function downloadZipAll() {
@@ -3281,12 +3313,13 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
             // line-art/flat-color content compresses better losslessly than via JPEG's
             // DCT). This is a conceptual "not for construction" sheet, so the quality
             // loss costs nothing visually but keeps large/complex schematics from
-            // pushing the request past Render's body-size limit. Falls back to PNG
-            // automatically in the rare browser without WebP encoding support (spec
-            // behavior of toDataURL) — no explicit fallback needed. Backend already
-            // decodes this generically via ImageReader (Pillow), verified working.
-            const base64Image = canvas.toDataURL('image/webp', 0.85);
-            formData.append('schematic_image', base64Image);
+            // pushing the request past the server's form-size limit (Flask rejects
+            // non-file form data over 500,000 bytes with a 413).
+            // A browser without WebP encoding silently returns a much larger PNG
+            // (e.g. ~516KB for a 60x100ft tank) — getSchematicDataURL() scales that
+            // down until it fits. Backend decodes any format via ImageReader (Pillow).
+            ensureSchematicDrawn();
+            formData.append('schematic_image', getSchematicDataURL(canvas));
         }
 
         const projectName = (document.getElementById('project_name').value || 'Project').trim()
@@ -4045,6 +4078,7 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
             reportExportError('Schematic PNG', 'Schematic canvas not found.', sink);
             return;
         }
+        ensureSchematicDrawn();
         const projName = (document.getElementById('project_name')?.value || '').trim()
                          .replace(/[^a-zA-Z0-9\-_ ]/g,'_').replace(/\s+/g,'_');
         const parts = ['AquaCell_Schematic', projName].filter(Boolean).join('_');
