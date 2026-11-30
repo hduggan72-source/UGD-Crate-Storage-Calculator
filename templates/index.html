@@ -3089,6 +3089,7 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
     <button type="button" class="bottombar-btn" onclick="openDetailsModal()" style="background:#0f4c81;color:white;border:1px solid #3b82f6;">📋 Details</button>
     <button type="button" class="bottombar-btn" onclick="copyToEmail()" style="background:#6f42c1;color:white;">📋 Copy</button>
     <button type="button" class="bottombar-btn" onclick="exportCadTableXLSX()" style="background:#1e3a8a;color:white;" title="CAD plan-sheet tables as an Excel file (raw quantities, no waste)">📐 CAD Table</button>
+    <button type="button" id="zipAllBtn" class="bottombar-btn" onclick="downloadZipAll()" style="background:#b45309;color:white;border:1px solid #fbbf24;" title="One flat ZIP of Report, DXF, Stage CSV/PNG, Schematic PNG, CAD Table and Project JSON (no pricing exports, no Details)">🗜 ZIP ALL</button>
 </div>
 
 <script>
@@ -3144,6 +3145,111 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
         document.getElementById('leftPanel').scrollTop = 0;
     }
 
+    // ====================== ZIP ALL EXPORT ======================
+    // Every export function funnels its finished file through deliverFile() and
+    // its failures through reportExportError(). Normally those save the file /
+    // alert, exactly as before. While ZIP ALL is running, window._zipSink is set
+    // and they collect into it instead. Filenames are always set client-side.
+    window._zipSink = null;
+
+    function deliverFile(blob, filename) {
+        if (window._zipSink) { window._zipSink.files.push({ name: filename, blob: blob }); return; }
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.click();
+        URL.revokeObjectURL(url);
+    }
+
+    function reportExportError(label, message) {
+        if (window._zipSink) { window._zipSink.errors.push(label + ': ' + message); return; }
+        alert(message);
+    }
+
+    function dataURLtoBlob(dataURL) {
+        const parts = dataURL.split(',');
+        const mime = (parts[0].match(/:(.*?);/) || [])[1] || 'application/octet-stream';
+        const bin = atob(parts[1]);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return new Blob([bytes], { type: mime });
+    }
+
+    function loadJSZip() {
+        if (window.JSZip) return Promise.resolve(window.JSZip);
+        return new Promise((resolve, reject) => {
+            const s = document.createElement('script');
+            s.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+            s.onload = () => window.JSZip ? resolve(window.JSZip) : reject(new Error('JSZip did not initialise'));
+            s.onerror = () => reject(new Error('could not load the ZIP library'));
+            document.head.appendChild(s);
+        });
+    }
+
+    // Bundles every non-pricing export into one flat ZIP. Quote PDF, CS Export
+    // (price CSV) and the Details PDF are deliberately NOT included.
+    async function downloadZipAll() {
+        if (window._zipSink) return;   // already running
+        if (!window._cadTable) {
+            alert('Please run "Calculate System" first to generate results.');
+            return;
+        }
+        const btn = document.getElementById('zipAllBtn');
+        const btnLabel = btn ? btn.textContent : '';
+        if (btn) { btn.disabled = true; btn.textContent = '⏳ Zipping…'; }
+        try {
+            const JSZipLib = await loadJSZip();
+            window._zipSink = { files: [], errors: [] };
+            const steps = [
+                ['Report PDF',  downloadPDF],
+                ['DXF',         downloadDXF],
+                ['Stage CSV',   downloadStageCSV],
+                ['Stage PNG',   downloadStagePNG],
+                ['Schematic PNG', downloadSheetPNG],
+                ['CAD Table',   exportCadTableXLSX],
+                ['Project JSON', exportProject],
+            ];
+            for (const [label, fn] of steps) {
+                try { await fn(); }
+                catch (err) { window._zipSink.errors.push(label + ': ' + (err && err.message ? err.message : err)); }
+            }
+            const sink = window._zipSink;
+            window._zipSink = null;
+
+            if (sink.files.length === 0) {
+                alert('ZIP ALL failed — nothing could be exported:\n\n' + sink.errors.join('\n'));
+                return;
+            }
+            const zip = new JSZipLib();
+            const used = new Set();
+            sink.files.forEach(f => {
+                let name = f.name, n = 2;
+                while (used.has(name)) { name = f.name.replace(/(\.[^.]*)?$/, '_' + (n++) + '$1'); }
+                used.add(name);
+                zip.file(name, f.blob);
+            });
+            if (sink.errors.length) {
+                zip.file('README_missing_files.txt',
+                    'These items could not be included in this ZIP:\r\n\r\n' + sink.errors.join('\r\n') + '\r\n');
+            }
+            const zipBlob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+            const proj = (document.getElementById('project_name')?.value || 'Project').trim()
+                         .replace(/[^a-zA-Z0-9\-_ ]/g, '_').replace(/\s+/g, '_');
+            const zipDate = new Date().toLocaleDateString('en-US',{month:'2-digit',day:'2-digit',year:'numeric'}).replace(/\//g,'');
+            deliverFile(zipBlob, `AquaCell_Package_${proj}_${zipDate}.zip`);
+            if (sink.errors.length) {
+                alert('ZIP downloaded, but ' + sink.errors.length + ' item(s) were left out:\n\n'
+                      + sink.errors.join('\n') + '\n\n(Also listed in README_missing_files.txt inside the ZIP.)');
+            }
+        } catch (err) {
+            alert('ZIP ALL failed: ' + err.message);
+        } finally {
+            window._zipSink = null;
+            if (btn) { btn.disabled = false; btn.textContent = btnLabel; }
+        }
+    }
+
     function downloadPDF() {
         const form = document.getElementById('mainForm');
         const formData = new FormData(form);
@@ -3185,7 +3291,7 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
 
         const projectName = (document.getElementById('project_name').value || 'Project').trim()
                             .replace(/[^a-zA-Z0-9\-_ ]/g, '_').replace(/\s+/g, '_');
-        fetch('/download_pdf', { method: 'POST', body: formData })
+        return fetch('/download_pdf', { method: 'POST', body: formData })
         .then(r => {
             // A rejected request (e.g. 413 Payload Too Large from the platform proxy)
             // still returns a body — without this check it gets saved as a .pdf file
@@ -3198,21 +3304,16 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
             return r.blob();
         })
         .then(blob => {
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
             const pdfDate1 = new Date().toLocaleDateString('en-US',{month:'2-digit',day:'2-digit',year:'numeric'}).replace(/\//g,'');
-            a.download = `AquaCell_Summary_${projectName}_${pdfDate1}.pdf`;
-            a.click();
-            URL.revokeObjectURL(url);
+            deliverFile(blob, `AquaCell_Summary_${projectName}_${pdfDate1}.pdf`);
         })
-        .catch(err => alert('PDF download failed: ' + err.message));
+        .catch(err => reportExportError('Report PDF', 'PDF download failed: ' + err.message));
     }
 
     function downloadDXF() {
         const shapeMode = document.getElementById('shapeModeInput')?.value || 'rectangle';
         if (shapeMode === 'complex' && !document.getElementById('complexRows')?.value) {
-            alert('This complex-shape tank has no row geometry attached — re-import it from the '
+            reportExportError('DXF', 'This complex-shape tank has no row geometry attached — re-import it from the '
                 + 'Site Concept Builder\'s JSON export before exporting a DXF.');
             return;
         }
@@ -3233,7 +3334,7 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
 
         const projectName = (document.getElementById('project_name').value || 'Project').trim()
                             .replace(/[^a-zA-Z0-9\-_ ]/g, '_').replace(/\s+/g, '_');
-        fetch('/download_dxf', { method: 'POST', body: formData })
+        return fetch('/download_dxf', { method: 'POST', body: formData })
         .then(r => {
             if (!r.ok) {
                 return r.text().then(text => {
@@ -3243,15 +3344,10 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
             return r.blob();
         })
         .then(blob => {
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
             const dxfDate = new Date().toLocaleDateString('en-US',{month:'2-digit',day:'2-digit',year:'numeric'}).replace(/\//g,'');
-            a.download = `AquaCell_Layout_${projectName}_${dxfDate}.dxf`;
-            a.click();
-            URL.revokeObjectURL(url);
+            deliverFile(blob, `AquaCell_Layout_${projectName}_${dxfDate}.dxf`);
         })
-        .catch(err => alert('DXF download failed: ' + err.message));
+        .catch(err => reportExportError('DXF', 'DXF download failed: ' + err.message));
     }
 
     // ====================== STONE TOGGLE RECALC ======================
@@ -3589,12 +3685,7 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
         const proj =(document.getElementById('project_name').value || 'Project').trim().replace(/[^a-zA-Z0-9\-_ ]/g, '_').replace(/\s+/g, '_');
         const ts = new Date().toISOString().slice(0,10);
         const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `AquaCell_${proj}_${ts}.json`;
-        a.click();
-        URL.revokeObjectURL(url);
+        deliverFile(blob, `AquaCell_${proj}_${ts}.json`);
     }
 
     // Void Space islands and PT-ROW rows are indexed fields (void_*_N / ptrow_*_N)
@@ -3949,13 +4040,15 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
     }
 
     function downloadSheetPNG() {
-        const a = document.createElement('a');
-        a.href = document.getElementById('sheet').toDataURL('image/png');
+        const sheetCanvas = document.getElementById('sheet');
+        if (!sheetCanvas || sheetCanvas.width === 0) {
+            reportExportError('Schematic PNG', 'Schematic canvas not found.');
+            return;
+        }
         const projName = (document.getElementById('project_name')?.value || '').trim()
                          .replace(/[^a-zA-Z0-9\-_ ]/g,'_').replace(/\s+/g,'_');
         const parts = ['AquaCell_Schematic', projName].filter(Boolean).join('_');
-        a.download = parts + '.png';
-        a.click();
+        deliverFile(dataURLtoBlob(sheetCanvas.toDataURL('image/png')), parts + '.png');
     }
 
     function exportPDFSheet() {
@@ -4208,7 +4301,7 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
     function downloadStagePNG() {
         var canvas = document.getElementById('stageCurveChart');
         if (!canvas) {
-            alert('Stage Storage chart not found. Run Calculate System with Stage Storage enabled first.');
+            reportExportError('Stage PNG', 'Stage Storage chart not found. Run Calculate System with Stage Storage enabled first.');
             return;
         }
 
@@ -4228,15 +4321,13 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                     + String(dt.getDate()).padStart(2,'0')
                     + dt.getFullYear();
 
-        var a = document.createElement('a');
-        a.href     = exportCanvas.toDataURL('image/png');
-        a.download = 'AquaCell_StageStorage_' + projectName + '_' + dateStr + '.png';
-        a.click();
+        deliverFile(dataURLtoBlob(exportCanvas.toDataURL('image/png')),
+                    'AquaCell_StageStorage_' + projectName + '_' + dateStr + '.png');
     }
 
     function downloadStageCSV() {
         const form = document.getElementById('mainForm');
-        if (!form) { alert('Please run Calculate System first.'); return; }
+        if (!form) { reportExportError('Stage CSV', 'Please run Calculate System first.'); return; }
         const formData = new FormData(form);
 
         // Pass stone layer toggles explicitly
@@ -4248,21 +4339,16 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
         injectVoidToFormData(formData);
 
         const projectName = (document.getElementById('project_name')?.value || 'Project').trim().replace(/[^a-zA-Z0-9\-_ ]/g,'_').replace(/\s+/g,'_');
-        fetch('/download_stage_csv', { method: 'POST', body: formData })
+        return fetch('/download_stage_csv', { method: 'POST', body: formData })
         .then(r => {
             if (!r.ok) throw new Error('CSV generation failed');
             return r.blob();
         })
         .then(blob => {
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
             const csvDate = new Date().toLocaleDateString('en-US',{month:'2-digit',day:'2-digit',year:'numeric'}).replace(/\//g,'');
-        a.download = 'AquaCell_StageStorage_' + projectName + '_' + csvDate + '.csv';
-            a.click();
-            URL.revokeObjectURL(url);
+            deliverFile(blob, 'AquaCell_StageStorage_' + projectName + '_' + csvDate + '.csv');
         })
-        .catch(() => alert('Stage CSV failed. Run Calculate System with Stage Storage enabled first.'));
+        .catch(() => reportExportError('Stage CSV', 'Stage CSV failed. Run Calculate System with Stage Storage enabled first.'));
     }
 
     // ── CAD TABLE CSV ──
@@ -4273,7 +4359,7 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
     // Filename has no date so a re-export can overwrite a linked file.
     function exportCadTableXLSX() {
         const t = window._cadTable;
-        if (!t) { alert('Please run "Calculate System" first to generate results.'); return; }
+        if (!t) { reportExportError('CAD Table', 'Please run "Calculate System" first to generate results.'); return; }
         // Numbers go to the server as real numbers (formatted 0.00 in Excel).
         const f = v => Math.round((Number(v) || 0) * 100) / 100;
         const num = id => parseFloat(document.getElementById(id)?.value) || 0;
@@ -4362,22 +4448,17 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
         const projName = (document.getElementById('project_name')?.value || 'Project').trim()
                             .replace(/[^a-zA-Z0-9\-_ ]/g, '_').replace(/\s+/g, '_');
         const projNum = (document.getElementById('project_num')?.value || '').trim().replace(/[^a-zA-Z0-9\-_]/g, '_');
-        fetch('/download_cad_table_xlsx', {
+        return fetch('/download_cad_table_xlsx', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ rows })
         })
         .then(r => { if (!r.ok) throw new Error('CAD Table export failed'); return r.blob(); })
         .then(blob => {
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
             // No date in the name, so a re-export can save over a linked file.
-            a.download = [projNum, projName, 'AquaCell_CAD_Table'].filter(Boolean).join('_') + '.xlsx';
-            a.click();
-            URL.revokeObjectURL(url);
+            deliverFile(blob, [projNum, projName, 'AquaCell_CAD_Table'].filter(Boolean).join('_') + '.xlsx');
         })
-        .catch(() => alert('CAD Table export failed. Run Calculate System and try again.'));
+        .catch(() => reportExportError('CAD Table', 'CAD Table export failed. Run Calculate System and try again.'));
     }
 
     function copyToEmail() {

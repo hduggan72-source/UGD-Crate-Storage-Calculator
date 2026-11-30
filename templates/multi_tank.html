@@ -1492,6 +1492,7 @@
     </div>
     <button type="button" class="bottombar-btn" onclick="openDetailsModal()" style="background:#0f4c81;border:1px solid #3b82f6;" title="Browse and export AquaCell detail sheets from the GitHub repository">📋 Details</button>
     <button type="button" class="bottombar-btn" onclick="copyToClipboard()" style="background:#6f42c1;">📋 Copy</button>
+    <button type="button" id="zipAllBtn" class="bottombar-btn" onclick="downloadZipAll()" style="background:#b45309;border:1px solid #fbbf24;" title="One flat ZIP of Report, every tank's Stage CSV and Project JSON (no Quote, no CS Export, no Details)">🗜 ZIP ALL</button>
 </div>
 
 <!-- ══ Floating scroll buttons: CENTER panel ══ -->
@@ -2353,13 +2354,108 @@ function calcPrice() {
 }
 
 // ══════════════════════════════════════════════════════════════════
+//  ZIP ALL EXPORT  (helpers + command)
+//  Exports funnel finished files through deliverFile() and failures through
+//  reportExportError(). Normally these save/alert exactly as before; while
+//  ZIP ALL runs, window._zipSink is set and they collect into it instead.
+// ══════════════════════════════════════════════════════════════════
+window._zipSink = null;
+
+function deliverFile(blob, filename) {
+    if (window._zipSink) { window._zipSink.files.push({ name: filename, blob: blob }); return; }
+    const url = URL.createObjectURL(blob);
+    const a   = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+}
+
+function reportExportError(label, message) {
+    if (window._zipSink) { window._zipSink.errors.push(label + ': ' + message); return; }
+    alert(message);
+}
+
+function loadJSZip() {
+    if (window.JSZip) return Promise.resolve(window.JSZip);
+    return new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+        s.onload  = () => window.JSZip ? resolve(window.JSZip) : reject(new Error('JSZip did not initialise'));
+        s.onerror = () => reject(new Error('could not load the ZIP library'));
+        document.head.appendChild(s);
+    });
+}
+
+// One flat ZIP of Report PDF, every tank's Stage CSV, and Project JSON.
+// Quote PDF, CS Export (price CSV) and the Details PDF are NOT included.
+async function downloadZipAll() {
+    if (window._zipSink) return;   // already running
+    saveDraft();
+    if (!results.some(r => r)) {
+        alert('Calculate at least one tank first.');
+        return;
+    }
+    const btn = document.getElementById('zipAllBtn');
+    const btnLabel = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Zipping…'; }
+    try {
+        const JSZipLib = await loadJSZip();
+        window._zipSink = { files: [], errors: [] };
+        const steps = [
+            ['Report PDF',   downloadTankSummary],
+            ['Stage CSVs',   downloadStageCSVs],
+            ['Project JSON', exportJSON],
+        ];
+        for (const [label, fn] of steps) {
+            try { await fn(); }
+            catch (err) { window._zipSink.errors.push(label + ': ' + (err && err.message ? err.message : err)); }
+        }
+        const sink = window._zipSink;
+        window._zipSink = null;
+
+        if (sink.files.length === 0) {
+            alert('ZIP ALL failed — nothing could be exported:\n\n' + sink.errors.join('\n'));
+            return;
+        }
+        const zip  = new JSZipLib();
+        const used = new Set();
+        sink.files.forEach(f => {
+            let name = f.name, n = 2;
+            while (used.has(name)) { name = f.name.replace(/(\.[^.]*)?$/, '_' + (n++) + '$1'); }
+            used.add(name);
+            zip.file(name, f.blob);
+        });
+        if (sink.errors.length) {
+            zip.file('README_missing_files.txt',
+                'These items could not be included in this ZIP:\r\n\r\n' + sink.errors.join('\r\n') + '\r\n');
+        }
+        const zipBlob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+        const proj = (document.getElementById('q_project_name').value || 'Project').replace(/[^a-zA-Z0-9\-_ ]/g,'_').replace(/\s+/g,'_');
+        const dt   = new Date().toLocaleDateString('en-US',{month:'2-digit',day:'2-digit',year:'numeric'}).replace(/\//g,'');
+        deliverFile(zipBlob, `AquaCell_MultiTank_Package_${proj}_${dt}.zip`);
+        if (sink.errors.length) {
+            alert('ZIP downloaded, but ' + sink.errors.length + ' item(s) were left out:\n\n'
+                  + sink.errors.join('\n') + '\n\n(Also listed in README_missing_files.txt inside the ZIP.)');
+        } else {
+            showToast('✓ ZIP package downloaded (' + sink.files.length + ' files)');
+        }
+    } catch (err) {
+        alert('ZIP ALL failed: ' + err.message);
+    } finally {
+        window._zipSink = null;
+        if (btn) { btn.disabled = false; btn.textContent = btnLabel; }
+    }
+}
+
+// ══════════════════════════════════════════════════════════════════
 //  PER-TANK STAGE-STORAGE CSVs  (ZIP)
 // ══════════════════════════════════════════════════════════════════
 async function downloadStageCSVs() {
     saveDraft();  // capture the active tank's latest edits
     const calcedIdxs = results.reduce((acc, r, i) => { if (r) acc.push(i); return acc; }, []);
     if (calcedIdxs.length === 0) {
-        alert('Calculate at least one tank first.');
+        reportExportError('Stage CSVs', 'Calculate at least one tank first.');
         return;
     }
     const incEl = document.getElementById('stageIncrementIn');
@@ -2377,21 +2473,26 @@ async function downloadStageCSVs() {
         if (!resp.ok) {
             let msg = 'Unknown error';
             try { msg = (await resp.json()).error || msg; } catch (e) {}
-            alert('Stage CSV error: ' + msg);
+            reportExportError('Stage CSVs', 'Stage CSV error: ' + msg);
             return;
         }
         const blob = await resp.blob();
-        const url  = URL.createObjectURL(blob);
-        const a    = document.createElement('a');
-        a.href = url;
+        if (window._zipSink) {
+            // ZIP ALL: unpack the server's per-tank ZIP so its CSVs sit flat in the main ZIP.
+            const inner = await (await loadJSZip()).loadAsync(blob);
+            const entries = Object.values(inner.files).filter(f => !f.dir);
+            for (const f of entries) {
+                const base = f.name.split('/').pop();
+                window._zipSink.files.push({ name: base, blob: await f.async('blob') });
+            }
+            return;
+        }
         const proj = (payload.project_name || 'Project').replace(/[^a-zA-Z0-9\-_ ]/g,'_').replace(/\s+/g,'_');
         const dt   = new Date().toLocaleDateString('en-US',{month:'2-digit',day:'2-digit',year:'numeric'}).replace(/\//g,'');
-        a.download = `AquaCell_MultiTank_StageStorage_${proj}_${dt}.zip`;
-        a.click();
-        URL.revokeObjectURL(url);
+        deliverFile(blob, `AquaCell_MultiTank_StageStorage_${proj}_${dt}.zip`);
         showToast('✓ Stage CSVs downloaded (' + calcedIdxs.length + ' tank' + (calcedIdxs.length > 1 ? 's' : '') + ')');
     } catch (err) {
-        alert('Network error: ' + err.message);
+        reportExportError('Stage CSVs', 'Network error: ' + err.message);
     }
 }
 
@@ -2470,7 +2571,7 @@ async function downloadTankSummary() {
     saveDraft();
     const calcedIdxs = results.reduce((acc, r, i) => { if (r) acc.push(i); return acc; }, []);
     if (calcedIdxs.length === 0) {
-        alert('Please calculate at least one tank first.');
+        reportExportError('Report PDF', 'Please calculate at least one tank first.');
         return;
     }
 
@@ -2488,22 +2589,18 @@ async function downloadTankSummary() {
             body: JSON.stringify(payload),
         });
         if (!resp.ok) {
-            const err = await resp.json();
-            alert('Tank summary error: ' + (err.error || 'Unknown'));
+            let msg = 'Unknown';
+            try { msg = (await resp.json()).error || msg; } catch (e) {}
+            reportExportError('Report PDF', 'Tank summary error: ' + msg);
             return;
         }
         const blob = await resp.blob();
-        const url  = URL.createObjectURL(blob);
-        const a    = document.createElement('a');
-        a.href = url;
         const proj = (payload.project_name || 'Project').replace(/[^a-zA-Z0-9\-_ ]/g,'_').replace(/\s+/g,'_');
         const dt   = new Date().toLocaleDateString('en-US',{month:'2-digit',day:'2-digit',year:'numeric'}).replace(/\//g,'');
-        a.download = `AquaCell_Summary_${proj}_${dt}.pdf`;
-        a.click();
-        URL.revokeObjectURL(url);
-        showToast('✓ Tank summary downloaded');
+        deliverFile(blob, `AquaCell_Summary_${proj}_${dt}.pdf`);
+        if (!window._zipSink) showToast('✓ Tank summary downloaded');
     } catch (err) {
-        alert('Download failed: ' + err.message);
+        reportExportError('Report PDF', 'Download failed: ' + err.message);
     }
 }
 
@@ -2586,14 +2683,9 @@ function exportJSON() {
         results: results,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url  = URL.createObjectURL(blob);
-    const a    = document.createElement('a');
-    a.href = url;
     const proj = (payload.project.name || 'Project').replace(/\s+/g,'_');
-    a.download = `AquaCell_MultiTank_${proj}_${new Date().toISOString().slice(0,10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('✓ JSON exported');
+    deliverFile(blob, `AquaCell_MultiTank_${proj}_${new Date().toISOString().slice(0,10)}.json`);
+    if (!window._zipSink) showToast('✓ JSON exported');
 }
 
 function importJSON() {
