@@ -3180,7 +3180,7 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
         if (window.JSZip) return Promise.resolve(window.JSZip);
         return new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+            s.src = '/static/vendor/jszip.min.js';
             s.onload = () => window.JSZip ? resolve(window.JSZip) : reject(new Error('JSZip did not initialise'));
             s.onerror = () => reject(new Error('could not load the ZIP library'));
             document.head.appendChild(s);
