@@ -2356,13 +2356,15 @@ function calcPrice() {
 // ══════════════════════════════════════════════════════════════════
 //  ZIP ALL EXPORT  (helpers + command)
 //  Exports funnel finished files through deliverFile() and failures through
-//  reportExportError(). Normally these save/alert exactly as before; while
-//  ZIP ALL runs, window._zipSink is set and they collect into it instead.
+//  reportExportError(). Called normally (no sink) these save/alert exactly as
+//  before. ZIP ALL passes each export its own explicit `sink` ({files, errors}),
+//  so only exports it started are collected — a standalone export finishing
+//  meanwhile still saves on its own.
 // ══════════════════════════════════════════════════════════════════
-window._zipSink = null;
+window._zipRunning = false;
 
-function deliverFile(blob, filename) {
-    if (window._zipSink) { window._zipSink.files.push({ name: filename, blob: blob }); return; }
+function deliverFile(blob, filename, sink) {
+    if (sink) { sink.files.push({ name: filename, blob: blob }); return; }
     const url = URL.createObjectURL(blob);
     const a   = document.createElement('a');
     a.href = url;
@@ -2371,8 +2373,8 @@ function deliverFile(blob, filename) {
     URL.revokeObjectURL(url);
 }
 
-function reportExportError(label, message) {
-    if (window._zipSink) { window._zipSink.errors.push(label + ': ' + message); return; }
+function reportExportError(label, message, sink) {
+    if (sink) { sink.errors.push(label + ': ' + message); return; }
     alert(message);
 }
 
@@ -2390,7 +2392,7 @@ function loadJSZip() {
 // One flat ZIP of Report PDF and every tank's Stage CSV.
 // Quote PDF, CS Export (price CSV), the Details PDF and Project JSON are NOT included.
 async function downloadZipAll() {
-    if (window._zipSink) return;   // already running
+    if (window._zipRunning) return;   // already running
     saveDraft();
     if (!results.some(r => r)) {
         alert('Calculate at least one tank first.');
@@ -2399,19 +2401,18 @@ async function downloadZipAll() {
     const btn = document.getElementById('zipAllBtn');
     const btnLabel = btn ? btn.textContent : '';
     if (btn) { btn.disabled = true; btn.textContent = '⏳ Zipping…'; }
+    window._zipRunning = true;
     try {
         const JSZipLib = await loadJSZip();
-        window._zipSink = { files: [], errors: [] };
+        const sink = { files: [], errors: [] };
         const steps = [
             ['Report PDF',   downloadTankSummary],
             ['Stage CSVs',   downloadStageCSVs],
         ];
         for (const [label, fn] of steps) {
-            try { await fn(); }
-            catch (err) { window._zipSink.errors.push(label + ': ' + (err && err.message ? err.message : err)); }
+            try { await fn(sink); }
+            catch (err) { sink.errors.push(label + ': ' + (err && err.message ? err.message : err)); }
         }
-        const sink = window._zipSink;
-        window._zipSink = null;
 
         if (sink.files.length === 0) {
             alert('ZIP ALL failed — nothing could be exported:\n\n' + sink.errors.join('\n'));
@@ -2442,7 +2443,7 @@ async function downloadZipAll() {
     } catch (err) {
         alert('ZIP ALL failed: ' + err.message);
     } finally {
-        window._zipSink = null;
+        window._zipRunning = false;
         if (btn) { btn.disabled = false; btn.textContent = btnLabel; }
     }
 }
@@ -2450,11 +2451,11 @@ async function downloadZipAll() {
 // ══════════════════════════════════════════════════════════════════
 //  PER-TANK STAGE-STORAGE CSVs  (ZIP)
 // ══════════════════════════════════════════════════════════════════
-async function downloadStageCSVs() {
+async function downloadStageCSVs(sink) {
     saveDraft();  // capture the active tank's latest edits
     const calcedIdxs = results.reduce((acc, r, i) => { if (r) acc.push(i); return acc; }, []);
     if (calcedIdxs.length === 0) {
-        reportExportError('Stage CSVs', 'Calculate at least one tank first.');
+        reportExportError('Stage CSVs', 'Calculate at least one tank first.', sink);
         return;
     }
     const incEl = document.getElementById('stageIncrementIn');
@@ -2472,17 +2473,17 @@ async function downloadStageCSVs() {
         if (!resp.ok) {
             let msg = 'Unknown error';
             try { msg = (await resp.json()).error || msg; } catch (e) {}
-            reportExportError('Stage CSVs', 'Stage CSV error: ' + msg);
+            reportExportError('Stage CSVs', 'Stage CSV error: ' + msg, sink);
             return;
         }
         const blob = await resp.blob();
-        if (window._zipSink) {
+        if (sink) {
             // ZIP ALL: unpack the server's per-tank ZIP so its CSVs sit flat in the main ZIP.
             const inner = await (await loadJSZip()).loadAsync(blob);
             const entries = Object.values(inner.files).filter(f => !f.dir);
             for (const f of entries) {
                 const base = f.name.split('/').pop();
-                window._zipSink.files.push({ name: base, blob: await f.async('blob') });
+                sink.files.push({ name: base, blob: await f.async('blob') });
             }
             return;
         }
@@ -2491,7 +2492,7 @@ async function downloadStageCSVs() {
         deliverFile(blob, `AquaCell_MultiTank_StageStorage_${proj}_${dt}.zip`);
         showToast('✓ Stage CSVs downloaded (' + calcedIdxs.length + ' tank' + (calcedIdxs.length > 1 ? 's' : '') + ')');
     } catch (err) {
-        reportExportError('Stage CSVs', 'Network error: ' + err.message);
+        reportExportError('Stage CSVs', 'Network error: ' + err.message, sink);
     }
 }
 
@@ -2566,11 +2567,11 @@ async function downloadQuote() {
     }
 }
 
-async function downloadTankSummary() {
+async function downloadTankSummary(sink) {
     saveDraft();
     const calcedIdxs = results.reduce((acc, r, i) => { if (r) acc.push(i); return acc; }, []);
     if (calcedIdxs.length === 0) {
-        reportExportError('Report PDF', 'Please calculate at least one tank first.');
+        reportExportError('Report PDF', 'Please calculate at least one tank first.', sink);
         return;
     }
 
@@ -2590,16 +2591,16 @@ async function downloadTankSummary() {
         if (!resp.ok) {
             let msg = 'Unknown';
             try { msg = (await resp.json()).error || msg; } catch (e) {}
-            reportExportError('Report PDF', 'Tank summary error: ' + msg);
+            reportExportError('Report PDF', 'Tank summary error: ' + msg, sink);
             return;
         }
         const blob = await resp.blob();
         const proj = (payload.project_name || 'Project').replace(/[^a-zA-Z0-9\-_ ]/g,'_').replace(/\s+/g,'_');
         const dt   = new Date().toLocaleDateString('en-US',{month:'2-digit',day:'2-digit',year:'numeric'}).replace(/\//g,'');
-        deliverFile(blob, `AquaCell_Summary_${proj}_${dt}.pdf`);
-        if (!window._zipSink) showToast('✓ Tank summary downloaded');
+        deliverFile(blob, `AquaCell_Summary_${proj}_${dt}.pdf`, sink);
+        if (!sink) showToast('✓ Tank summary downloaded');
     } catch (err) {
-        reportExportError('Report PDF', 'Download failed: ' + err.message);
+        reportExportError('Report PDF', 'Download failed: ' + err.message, sink);
     }
 }
 
@@ -2684,7 +2685,7 @@ function exportJSON() {
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const proj = (payload.project.name || 'Project').replace(/\s+/g,'_');
     deliverFile(blob, `AquaCell_MultiTank_${proj}_${new Date().toISOString().slice(0,10)}.json`);
-    if (!window._zipSink) showToast('✓ JSON exported');
+    showToast('✓ JSON exported');
 }
 
 function importJSON() {
