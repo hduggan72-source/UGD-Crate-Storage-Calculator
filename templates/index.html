@@ -3089,7 +3089,7 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
     <button type="button" class="bottombar-btn" onclick="openDetailsModal()" style="background:#0f4c81;color:white;border:1px solid #3b82f6;">📋 Details</button>
     <button type="button" class="bottombar-btn" onclick="copyToEmail()" style="background:#6f42c1;color:white;">📋 Copy</button>
     <button type="button" class="bottombar-btn" onclick="exportCadTableXLSX()" style="background:#1e3a8a;color:white;" title="CAD plan-sheet tables as an Excel file (raw quantities, no waste)">📐 CAD Table</button>
-    <button type="button" id="zipAllBtn" class="bottombar-btn" onclick="downloadZipAll()" style="background:#b45309;color:white;border:1px solid #fbbf24;" title="One flat ZIP of Report, DXF, Stage CSV/PNG, Schematic PNG, CAD Table and Project JSON (no pricing exports, no Details)">🗜 ZIP ALL</button>
+    <button type="button" id="zipAllBtn" class="bottombar-btn" onclick="downloadZipAll()" style="background:#b45309;color:white;border:1px solid #fbbf24;" title="One flat ZIP of Report, DXF, Stage CSV/PNG, Schematic PNG and CAD Table (no pricing exports, no Details, no Project JSON)">🗜 ZIP ALL</button>
 </div>
 
 <script>
@@ -3187,8 +3187,8 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
         });
     }
 
-    // Bundles every non-pricing export into one flat ZIP. Quote PDF, CS Export
-    // (price CSV) and the Details PDF are deliberately NOT included.
+    // Bundles the non-pricing exports into one flat ZIP. Quote PDF, CS Export
+    // (price CSV), the Details PDF and the Project JSON are deliberately NOT included.
     async function downloadZipAll() {
         if (window._zipSink) return;   // already running
         if (!window._cadTable) {
@@ -3208,7 +3208,6 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                 ['Stage PNG',   downloadStagePNG],
                 ['Schematic PNG', downloadSheetPNG],
                 ['CAD Table',   exportCadTableXLSX],
-                ['Project JSON', exportProject],
             ];
             for (const [label, fn] of steps) {
                 try { await fn(); }
