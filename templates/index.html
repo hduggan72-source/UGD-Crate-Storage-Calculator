@@ -3147,13 +3147,15 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
 
     // ====================== ZIP ALL EXPORT ======================
     // Every export function funnels its finished file through deliverFile() and
-    // its failures through reportExportError(). Normally those save the file /
-    // alert, exactly as before. While ZIP ALL is running, window._zipSink is set
-    // and they collect into it instead. Filenames are always set client-side.
-    window._zipSink = null;
+    // its failures through reportExportError(). Called normally (no sink) they
+    // save the file / alert, exactly as before. ZIP ALL passes each export its own
+    // explicit `sink` ({files, errors}) so ONLY exports it started are collected —
+    // a standalone export finishing meanwhile still saves on its own.
+    // Filenames are always set client-side.
+    window._zipRunning = false;
 
-    function deliverFile(blob, filename) {
-        if (window._zipSink) { window._zipSink.files.push({ name: filename, blob: blob }); return; }
+    function deliverFile(blob, filename, sink) {
+        if (sink) { sink.files.push({ name: filename, blob: blob }); return; }
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -3162,8 +3164,8 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
         URL.revokeObjectURL(url);
     }
 
-    function reportExportError(label, message) {
-        if (window._zipSink) { window._zipSink.errors.push(label + ': ' + message); return; }
+    function reportExportError(label, message, sink) {
+        if (sink) { sink.errors.push(label + ': ' + message); return; }
         alert(message);
     }
 
@@ -3190,7 +3192,7 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
     // Bundles the non-pricing exports into one flat ZIP. Quote PDF, CS Export
     // (price CSV), the Details PDF and the Project JSON are deliberately NOT included.
     async function downloadZipAll() {
-        if (window._zipSink) return;   // already running
+        if (window._zipRunning) return;   // already running
         if (!window._cadTable) {
             alert('Please run "Calculate System" first to generate results.');
             return;
@@ -3198,9 +3200,10 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
         const btn = document.getElementById('zipAllBtn');
         const btnLabel = btn ? btn.textContent : '';
         if (btn) { btn.disabled = true; btn.textContent = '⏳ Zipping…'; }
+        window._zipRunning = true;
         try {
             const JSZipLib = await loadJSZip();
-            window._zipSink = { files: [], errors: [] };
+            const sink = { files: [], errors: [] };
             const steps = [
                 ['Report PDF',  downloadPDF],
                 ['DXF',         downloadDXF],
@@ -3210,11 +3213,9 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                 ['CAD Table',   exportCadTableXLSX],
             ];
             for (const [label, fn] of steps) {
-                try { await fn(); }
-                catch (err) { window._zipSink.errors.push(label + ': ' + (err && err.message ? err.message : err)); }
+                try { await fn(sink); }
+                catch (err) { sink.errors.push(label + ': ' + (err && err.message ? err.message : err)); }
             }
-            const sink = window._zipSink;
-            window._zipSink = null;
 
             if (sink.files.length === 0) {
                 alert('ZIP ALL failed — nothing could be exported:\n\n' + sink.errors.join('\n'));
@@ -3244,12 +3245,12 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
         } catch (err) {
             alert('ZIP ALL failed: ' + err.message);
         } finally {
-            window._zipSink = null;
+            window._zipRunning = false;
             if (btn) { btn.disabled = false; btn.textContent = btnLabel; }
         }
     }
 
-    function downloadPDF() {
+    function downloadPDF(sink) {
         const form = document.getElementById('mainForm');
         const formData = new FormData(form);
         formData.append('totalAquaCellCost', document.getElementById('hiddenTotalAquaCellCost')?.value || '—');
@@ -3304,16 +3305,16 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
         })
         .then(blob => {
             const pdfDate1 = new Date().toLocaleDateString('en-US',{month:'2-digit',day:'2-digit',year:'numeric'}).replace(/\//g,'');
-            deliverFile(blob, `AquaCell_Summary_${projectName}_${pdfDate1}.pdf`);
+            deliverFile(blob, `AquaCell_Summary_${projectName}_${pdfDate1}.pdf`, sink);
         })
-        .catch(err => reportExportError('Report PDF', 'PDF download failed: ' + err.message));
+        .catch(err => reportExportError('Report PDF', 'PDF download failed: ' + err.message, sink));
     }
 
-    function downloadDXF() {
+    function downloadDXF(sink) {
         const shapeMode = document.getElementById('shapeModeInput')?.value || 'rectangle';
         if (shapeMode === 'complex' && !document.getElementById('complexRows')?.value) {
             reportExportError('DXF', 'This complex-shape tank has no row geometry attached — re-import it from the '
-                + 'Site Concept Builder\'s JSON export before exporting a DXF.');
+                + 'Site Concept Builder\'s JSON export before exporting a DXF.', sink);
             return;
         }
 
@@ -3344,9 +3345,9 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
         })
         .then(blob => {
             const dxfDate = new Date().toLocaleDateString('en-US',{month:'2-digit',day:'2-digit',year:'numeric'}).replace(/\//g,'');
-            deliverFile(blob, `AquaCell_Layout_${projectName}_${dxfDate}.dxf`);
+            deliverFile(blob, `AquaCell_Layout_${projectName}_${dxfDate}.dxf`, sink);
         })
-        .catch(err => reportExportError('DXF', 'DXF download failed: ' + err.message));
+        .catch(err => reportExportError('DXF', 'DXF download failed: ' + err.message, sink));
     }
 
     // ====================== STONE TOGGLE RECALC ======================
@@ -4038,16 +4039,16 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
         ctx.fillText('Conceptual schematic — not for construction', 30, canvas.height-15);
     }
 
-    function downloadSheetPNG() {
+    function downloadSheetPNG(sink) {
         const sheetCanvas = document.getElementById('sheet');
         if (!sheetCanvas || sheetCanvas.width === 0) {
-            reportExportError('Schematic PNG', 'Schematic canvas not found.');
+            reportExportError('Schematic PNG', 'Schematic canvas not found.', sink);
             return;
         }
         const projName = (document.getElementById('project_name')?.value || '').trim()
                          .replace(/[^a-zA-Z0-9\-_ ]/g,'_').replace(/\s+/g,'_');
         const parts = ['AquaCell_Schematic', projName].filter(Boolean).join('_');
-        deliverFile(dataURLtoBlob(sheetCanvas.toDataURL('image/png')), parts + '.png');
+        deliverFile(dataURLtoBlob(sheetCanvas.toDataURL('image/png')), parts + '.png', sink);
     }
 
     function exportPDFSheet() {
@@ -4297,10 +4298,10 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
     {% endif %}
 
     // ====================== STAGE PNG/CSV ======================
-    function downloadStagePNG() {
+    function downloadStagePNG(sink) {
         var canvas = document.getElementById('stageCurveChart');
         if (!canvas) {
-            reportExportError('Stage PNG', 'Stage Storage chart not found. Run Calculate System with Stage Storage enabled first.');
+            reportExportError('Stage PNG', 'Stage Storage chart not found. Run Calculate System with Stage Storage enabled first.', sink);
             return;
         }
 
@@ -4321,12 +4322,12 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                     + dt.getFullYear();
 
         deliverFile(dataURLtoBlob(exportCanvas.toDataURL('image/png')),
-                    'AquaCell_StageStorage_' + projectName + '_' + dateStr + '.png');
+                    'AquaCell_StageStorage_' + projectName + '_' + dateStr + '.png', sink);
     }
 
-    function downloadStageCSV() {
+    function downloadStageCSV(sink) {
         const form = document.getElementById('mainForm');
-        if (!form) { reportExportError('Stage CSV', 'Please run Calculate System first.'); return; }
+        if (!form) { reportExportError('Stage CSV', 'Please run Calculate System first.', sink); return; }
         const formData = new FormData(form);
 
         // Pass stone layer toggles explicitly
@@ -4345,9 +4346,9 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
         })
         .then(blob => {
             const csvDate = new Date().toLocaleDateString('en-US',{month:'2-digit',day:'2-digit',year:'numeric'}).replace(/\//g,'');
-            deliverFile(blob, 'AquaCell_StageStorage_' + projectName + '_' + csvDate + '.csv');
+            deliverFile(blob, 'AquaCell_StageStorage_' + projectName + '_' + csvDate + '.csv', sink);
         })
-        .catch(() => reportExportError('Stage CSV', 'Stage CSV failed. Run Calculate System with Stage Storage enabled first.'));
+        .catch(() => reportExportError('Stage CSV', 'Stage CSV failed. Run Calculate System with Stage Storage enabled first.', sink));
     }
 
     // ── CAD TABLE CSV ──
@@ -4356,9 +4357,9 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
     // be pasted or linked (AutoCAD Data Link) straight into the sheet table.
     // Values come from the last Calculate System (window._cadTable).
     // Filename has no date so a re-export can overwrite a linked file.
-    function exportCadTableXLSX() {
+    function exportCadTableXLSX(sink) {
         const t = window._cadTable;
-        if (!t) { reportExportError('CAD Table', 'Please run "Calculate System" first to generate results.'); return; }
+        if (!t) { reportExportError('CAD Table', 'Please run "Calculate System" first to generate results.', sink); return; }
         // Numbers go to the server as real numbers (formatted 0.00 in Excel).
         const f = v => Math.round((Number(v) || 0) * 100) / 100;
         const num = id => parseFloat(document.getElementById(id)?.value) || 0;
@@ -4455,9 +4456,9 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
         .then(r => { if (!r.ok) throw new Error('CAD Table export failed'); return r.blob(); })
         .then(blob => {
             // No date in the name, so a re-export can save over a linked file.
-            deliverFile(blob, [projNum, projName, 'AquaCell_CAD_Table'].filter(Boolean).join('_') + '.xlsx');
+            deliverFile(blob, [projNum, projName, 'AquaCell_CAD_Table'].filter(Boolean).join('_') + '.xlsx', sink);
         })
-        .catch(() => reportExportError('CAD Table', 'CAD Table export failed. Run Calculate System and try again.'));
+        .catch(() => reportExportError('CAD Table', 'CAD Table export failed. Run Calculate System and try again.', sink));
     }
 
     function copyToEmail() {
