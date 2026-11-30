@@ -18,6 +18,13 @@ from ezdxf.addons import Importer
 
 app = Flask(__name__)
 
+# Flask/Werkzeug rejects non-file form data over 500,000 bytes by default
+# (413 "Request Entity Too Large"). The Report PDF posts the schematic canvas
+# as a base64 form field, which can exceed that in browsers without WebP
+# encoding. Raised to 5 MB as a server-side safety net behind the client-side
+# downscale in index.html.
+app.config['MAX_FORM_MEMORY_SIZE'] = 5 * 1024 * 1024
+
 # ══════════════════════════════════════════════════════════════════
 #  PDF FONTS — Wavin brand fonts (global team direction, Nov 2026)
 #  Body = Nunito, headers = Lora Bold. Both are SIL OFL fonts bundled in
