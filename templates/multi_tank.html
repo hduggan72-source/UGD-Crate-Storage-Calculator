@@ -1492,7 +1492,7 @@
     </div>
     <button type="button" class="bottombar-btn" onclick="openDetailsModal()" style="background:#0f4c81;border:1px solid #3b82f6;" title="Browse and export AquaCell detail sheets from the GitHub repository">📋 Details</button>
     <button type="button" class="bottombar-btn" onclick="copyToClipboard()" style="background:#6f42c1;">📋 Copy</button>
-    <button type="button" id="zipAllBtn" class="bottombar-btn" onclick="downloadZipAll()" style="background:#b45309;border:1px solid #fbbf24;" title="One flat ZIP of Report, every tank's Stage CSV and Project JSON (no Quote, no CS Export, no Details)">🗜 ZIP ALL</button>
+    <button type="button" id="zipAllBtn" class="bottombar-btn" onclick="downloadZipAll()" style="background:#b45309;border:1px solid #fbbf24;" title="One flat ZIP of Report, every tank's Stage CSV (no Quote, no CS Export, no Details, no Project JSON)">🗜 ZIP ALL</button>
 </div>
 
 <!-- ══ Floating scroll buttons: CENTER panel ══ -->
@@ -2387,8 +2387,8 @@ function loadJSZip() {
     });
 }
 
-// One flat ZIP of Report PDF, every tank's Stage CSV, and Project JSON.
-// Quote PDF, CS Export (price CSV) and the Details PDF are NOT included.
+// One flat ZIP of Report PDF and every tank's Stage CSV.
+// Quote PDF, CS Export (price CSV), the Details PDF and Project JSON are NOT included.
 async function downloadZipAll() {
     if (window._zipSink) return;   // already running
     saveDraft();
@@ -2405,7 +2405,6 @@ async function downloadZipAll() {
         const steps = [
             ['Report PDF',   downloadTankSummary],
             ['Stage CSVs',   downloadStageCSVs],
-            ['Project JSON', exportJSON],
         ];
         for (const [label, fn] of steps) {
             try { await fn(); }
