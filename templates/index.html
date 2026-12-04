@@ -2323,10 +2323,7 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                                     return s + (FLOW_COEFF > 0 ? Math.ceil(r.cfs / FLOW_COEFF) : 0);
                                 }, 0);
                             } else {
-                                return rows.reduce(function(s, r) {
-                                    var ptVol = r.wqv * r.pct / 100.0;
-                                    return s + (CRATE_VOL > 0 ? Math.ceil(ptVol / CRATE_VOL) : 0);
-                                }, 0);
+                                return rows.reduce(function(s, r) { return s + calcRow(r).nCrates; }, 0);
                             }
                         }
 
@@ -2432,11 +2429,29 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                             renderFlowTable();
                         };
 
-                        function calcRow(r) {
-                            var ptVol   = r.wqv * r.pct / 100.0;
-                            var nCrates = CRATE_VOL > 0 ? Math.ceil(ptVol / CRATE_VOL) : 0;
-                            return { ptVol: Math.round(ptVol * 100)/100, nCrates: nCrates };
+                        // Python's round(x, 2) (what app.py applies to the pretreatment volume
+                        // BEFORE ceil): correctly rounded on the exact binary value, and
+                        // half-to-even on exact ties (x.125 / .375 / .625 / .875). toFixed(2)
+                        // is correct except for those ties, which are handled explicitly.
+                        function pyRound2(x) {
+                            var t8 = x * 8;
+                            if (isFinite(x) && Math.floor(t8) === t8 && Math.abs(t8 % 2) === 1) {
+                                var n = Math.floor(x * 100);
+                                return (n % 2 === 0 ? n : n + 1) / 100;
+                            }
+                            return Number(x.toFixed(2));
                         }
+
+                        // Volume-based crate count — mirrors app.py exactly:
+                        //   pt_vol = round(wqv * pct / 100, 2);  crates = ceil(pt_vol / crate_vol)
+                        // Counting from the UNROUNDED volume under-counts by one crate near a
+                        // boundary (e.g. WQV 309.45 @ 10% -> 30.95 ft³ = 4 crates, not 3).
+                        function calcRow(r) {
+                            var ptVol   = pyRound2(r.wqv * r.pct / 100.0);
+                            var nCrates = CRATE_VOL > 0 ? Math.ceil(ptVol / CRATE_VOL) : 0;
+                            return { ptVol: ptVol, nCrates: nCrates };
+                        }
+                        window._ptrowCalcRow = calcRow;   // also used by the Copy text
 
                         function renderTable() {
                             var tbody = document.getElementById('ptrowRows');
@@ -4793,7 +4808,6 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
         const ptrowHasFlowRows = window._ptrowFlowRows && window._ptrowFlowRows.length > 0;
         if (ptrowToggle && ptrowToggle.checked &&
             ((ptrowMethod === 'flow' && ptrowHasFlowRows) || (ptrowMethod !== 'flow' && ptrowHasVolRows))) {
-            const CRATE_VOL  = {{ results.ptrow_crate_vol if results else 0 }};
             const FLOW_COEFF = 0.464;
             var ptrowTotal = 0;
             var ptrowLines = ['\n--- PT-ROW™ Pre-Treatment ---'];
@@ -4805,10 +4819,9 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                 });
             } else {
                 window._ptrowRows.forEach(function(r) {
-                    var ptVol   = r.wqv * r.pct / 100.0;
-                    var nCrates = CRATE_VOL > 0 ? Math.ceil(ptVol / CRATE_VOL) : 0;
-                    ptrowTotal += nCrates;
-                    ptrowLines.push(`  ${r.label}: WQV=${r.wqv} ft³ @ ${r.pct}% → ${Math.round(ptVol*100)/100} ft³ PT vol → ${nCrates} crates`);
+                    var cr      = window._ptrowCalcRow(r);   // same rounding + ceil as the server
+                    ptrowTotal += cr.nCrates;
+                    ptrowLines.push(`  ${r.label}: WQV=${r.wqv} ft³ @ ${r.pct}% → ${cr.ptVol} ft³ PT vol → ${cr.nCrates} crates`);
                 });
             }
             ptrowLines.push(`  TOTAL PT-ROW™ CRATES:                          ${ptrowTotal}`);
