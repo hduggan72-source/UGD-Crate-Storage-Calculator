@@ -1855,6 +1855,16 @@ def index():
         geogrid_top_yd2    = int(_top_raw)    if _top_raw    != '' else _geogrid_top_auto
         geogrid_bottom_yd2 = int(_bottom_raw) if _bottom_raw != '' else _geogrid_bottom_auto
 
+        # ── Bottom-fabric toggles (default YES = fabric under that floor) ──
+        # '0' = client does not want fabric there. Independent of geogrid:
+        # a bottom geogrid also removes the tank-floor fabric (UI locks the
+        # tank toggle to NO in that case; the deduction is never applied twice).
+        fabric_tank_bottom  = request.form.get('fabric_tank_bottom',  '1') != '0'
+        fabric_stone_bottom = request.form.get('fabric_stone_bottom', '1') != '0'
+        # Real floor areas (with geotextile waste) used for the deductions.
+        geo_tank_floor_ft2  = round(tank_footprint         * (1 + geoWaste/100.0), 1)
+        geo_stone_floor_ft2 = round(excav_area_for_layers  * (1 + geoWaste/100.0), 1)
+
         # ── PT-ROW™ Pre-Treatment Row ─────────────────────────────────
         # Crate void volume per single-layer crate (matches selected config)
         ptrow_enabled      = request.form.get('ptrow_enabled', '0') == '1'
@@ -2001,6 +2011,8 @@ def index():
             'woven_raw_ft2':      _ptrow_fab_raw,
             'grid_top_raw_ft2':   _geo_top_area,
             'grid_bottom_raw_ft2': _geo_bottom_area,
+            'geo_tank_floor_raw_ft2':  tank_footprint,
+            'geo_stone_floor_raw_ft2': excav_area_for_layers,
         }
 
         results = {
@@ -2058,6 +2070,8 @@ def index():
             'stone_layer_total_gross': stone_layer_total_gross,
             'stone_layer_total_net':   stone_layer_total_net,
             'geoTank': geoTank, 'geoStone': geoStone, 'geoTotal': geoTotal,
+            'geo_tank_floor_ft2': geo_tank_floor_ft2, 'geo_stone_floor_ft2': geo_stone_floor_ft2,
+            'fabric_tank_bottom': fabric_tank_bottom, 'fabric_stone_bottom': fabric_stone_bottom,
             'geoWaste': geoWaste, 'include_schematic': include_schematic,
             'geogrid_top_yd2': geogrid_top_yd2,
             'geogrid_bottom_yd2': geogrid_bottom_yd2,
@@ -9590,11 +9604,33 @@ def download_quote():
       # ── Non-woven deduction: geogrid bottom substitutes for fabric on tank floor ──
       # Line A (tank-only non-woven) is reduced by the bottom geogrid area.
       # Line B (backfill envelope) is never affected.
-      geoTank_yd2_adj = max(0, int(geoTank_yd2) - geogrid_bottom_yd2)
-      nw_tank_label = (
-          f'NON-WOVEN GEOTEXTILE (MIN. 6 OZ./YD\u00b2) + {geoWaste}% WASTE (TANK ONLY — EXCL. BOTTOM: GEOGRID SUB.)'
-          if geogrid_bottom_yd2 > 0 else
-          f'NON-WOVEN GEOTEXTILE (MIN. 6 OZ./YD\u00b2) + {geoWaste}% WASTE (TANK ONLY)'
+      # Bottom-fabric toggles (default YES). NO = client does not want fabric on
+      # that floor. Deduction is the REAL floor area (+ waste), not the typed
+      # geogrid quantity, and is applied once even if geogrid AND toggle both apply.
+      fabric_tank_bottom  = request.form.get('fabric_tank_bottom',  '1') != '0'
+      fabric_stone_bottom = request.form.get('fabric_stone_bottom', '1') != '0'
+      if shape_mode == 'complex':
+          _tank_floor_raw  = complex_tank_area
+          _stone_floor_raw = complex_excav_area
+      else:
+          _tank_floor_raw  = tank_width * tank_length
+          _stone_floor_raw = outer_width * outer_length
+      _tank_floor_yd2  = round(_tank_floor_raw  * (1 + geoWaste/100.0) / 9, 0)
+      _stone_floor_yd2 = round(_stone_floor_raw * (1 + geoWaste/100.0) / 9, 0)
+      _tank_floor_out  = (geogrid_bottom_yd2 > 0) or (not fabric_tank_bottom)
+      geoTank_yd2_adj  = max(0, int(geoTank_yd2)  - (int(_tank_floor_yd2)  if _tank_floor_out        else 0))
+      geoStone_yd2_adj = max(0, int(geoStone_yd2) - (int(_stone_floor_yd2) if not fabric_stone_bottom else 0))
+      if geogrid_bottom_yd2 > 0:
+          _nw_tank_scope = 'TANK ONLY — EXCL. BOTTOM: GEOGRID SUB.'
+      elif not fabric_tank_bottom:
+          _nw_tank_scope = 'TANK ONLY — EXCL. BOTTOM'
+      else:
+          _nw_tank_scope = 'TANK ONLY'
+      nw_tank_label = f'NON-WOVEN GEOTEXTILE (MIN. 6 OZ./YD\u00b2) + {geoWaste}% WASTE ({_nw_tank_scope})'
+      nw_stone_label = (
+          f'NON-WOVEN GEOTEXTILE (MIN. 6 OZ./YD\u00b2) + {geoWaste}% WASTE (BACKFILL ONLY — EXCL. BOTTOM)'
+          if not fabric_stone_bottom else
+          f'NON-WOVEN GEOTEXTILE (MIN. 6 OZ./YD\u00b2) + {geoWaste}% WASTE (BACKFILL ONLY)'
       )
 
       # ── PVC / Geomembrane liner (line H) ───────────────────────────
@@ -9899,8 +9935,7 @@ def download_quote():
       alpha = ['A','B','C','D','E','F','G','H','I','J']
       others_rows = [
           (nw_tank_label, geoTank_yd2_adj, 'SQ YD'),
-          (f'NON-WOVEN GEOTEXTILE (MIN. 6 OZ./YD\u00b2) + {geoWaste}% WASTE (BACKFILL ONLY)',
-           int(geoStone_yd2), 'SQ YD'),
+          (nw_stone_label, geoStone_yd2_adj, 'SQ YD'),
           (f'WOVEN MONOFILAMENT GEOTEXTILE \u2014 PT-ROW\u2122 PRE-TREATMENT + {geoWaste}% WASTE',
            int(ptrow_woven_q), 'SQ YD'),
           (f'BIAXIAL GEOGRID (INTEGRALLY FORMED POLYPROPYLENE) + {geoWaste}% WASTE'
