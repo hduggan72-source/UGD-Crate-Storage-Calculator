@@ -2591,6 +2591,27 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
 
                         window.recalcPtrow = function() { window.updateOutputs(); };
 
+                        // LIVE raw woven (taco-wrap) fabric area in ft² — no waste %, same formula
+                        // as the server's _ptrow_fab_raw — from the CURRENT toggle, method and rows.
+                        // Used by the CAD Table export so PT-ROW changes made after Calculate show up
+                        // without re-running Calculate. 0 when PT-ROW is off or has no crates.
+                        window.getPtrowWovenRawFt2 = function() {
+                            var tg = document.getElementById('ptrowToggle');
+                            if (!tg || !tg.checked) return 0;
+                            var crates = 0;
+                            if (_method === 'flow') {
+                                flowRows.forEach(function(r) {
+                                    crates += FLOW_COEFF > 0 ? Math.ceil((parseFloat(r.cfs) || 0) / FLOW_COEFF) : 0;
+                                });
+                            } else {
+                                rows.forEach(function(r) { crates += calcRow(r).nCrates; });
+                            }
+                            if (crates <= 0) return 0;
+                            var fabW = MOD_WID + 2*LAYER_HT + 2*WRAP_EXT;
+                            var fabL = crates * MOD_LEN + 2*WRAP_EXT;
+                            return fabW * fabL;
+                        };
+
                         window.addPtrowRow = function() {
                             rows.push({ label: 'Area ' + (rows.length + 1), wqv: 0, pct: 10 });
                             renderTable();
@@ -4509,6 +4530,10 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
         const tankFabricFt2  = Math.max(0, t.geo_tank_raw_ft2  - (tankFloorOut  ? t.geo_tank_floor_raw_ft2  : 0));
         const stoneFabricFt2 = Math.max(0, t.geo_stone_raw_ft2 - (stoneFloorOut ? t.geo_stone_floor_raw_ft2 : 0));
         const fabricTotalFt2 = tankFabricFt2 + stoneFabricFt2 + linerProtFt2;
+        // PT-ROW woven fabric: read LIVE from the PT-ROW card (falls back to the last
+        // Calculate's value only if the card's helper is unavailable).
+        const wovenRawFt2 = (typeof window.getPtrowWovenRawFt2 === 'function')
+            ? window.getPtrowWovenRawFt2() : t.woven_raw_ft2;
 
         // Bill of Materials quantities, read from the BOM card on screen (no
         // contingency). Fixed row count — every component is always listed,
@@ -4563,7 +4588,7 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
             ['Stone Backfill', f(stoneFabricFt2), f(stoneFabricFt2 / 9)],
             ...(linerProtFt2 > 0 ? [['Liner Protection Layer (AQ-100-03.4)', f(linerProtFt2), f(linerProtFt2 / 9)]] : []),
             ['Total Fabric', f(fabricTotalFt2), f(fabricTotalFt2 / 9)],
-            ['Total Woven Geo (PT-ROW™)', f(t.woven_raw_ft2), f(t.woven_raw_ft2 / 9)],
+            ['Total Woven Geo (PT-ROW™)', f(wovenRawFt2), f(wovenRawFt2 / 9)],
             ...(gridTopFt2 > 0 ? [['Top / Cover Geogrid', f(gridTopFt2), f(gridTopFt2 / 9)]] : []),
             ...(gridBotFt2 > 0 ? [['Bottom / Tank Base Geogrid', f(gridBotFt2), f(gridBotFt2 / 9)]] : []),
         ];
