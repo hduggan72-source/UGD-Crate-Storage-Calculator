@@ -490,6 +490,86 @@
     </ol>
   </div>
 
+  <!-- ══ 5b. ADJUST MATERIALS AFTER CALCULATE ══ -->
+  <div class="tool">
+    <div class="section-head">
+      <div class="section-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
+      </div>
+      <div>
+        <div class="section-tag">Results cards</div>
+        <h2>Adjusting Materials After Calculate</h2>
+      </div>
+    </div>
+
+    <p>Several materials can be changed <b>after</b> you Calculate, right in the result cards. The on&#8288;-&#8288;screen
+    totals update immediately — there is no need to click Calculate again — and your choices carry through
+    to the Quote, Copy, and CAD Table, and survive a re&#8288;-&#8288;Calculate. All quantities below are
+    estimates for materials <b>provided by others</b>.</p>
+
+    <ol class="steps">
+      <li><div><b>🪨 Stone Backfill card.</b> The <span class="field">Purchase Volume</span> dropdown switches
+        the display between ft³, yd³, and US short tons (the volume includes the 10% overage). In the
+        <span class="field">Stone Volume by Layer</span> table, uncheck <span class="field">In Net Total</span>
+        for Top / Cover, Perimeter / Sides, or Base / Bottom to leave that layer's net storage out of
+        <b>Total System Storage</b> — for example, a layer you don't want to take storage credit for. This
+        changes the storage credit only; the gross purchase volume does not change.</div></li>
+
+      <li><div><b>🧵 Geotextile units.</b> The <b>ft²</b> / <b>yd²</b> buttons in the Geotextile &amp; Geogrid
+        card header switch the display only. The tank wrap and stone backfill envelope quantities include
+        the Geotextile Waste/Overlap % you set earlier.</div></li>
+
+      <li><div><b>Fabric on bottom (non&#8288;-&#8288;woven).</b> Two dropdowns, both <b>Yes</b> by default:
+        <span class="field">Bottom of tank</span> and <span class="field">Bottom of stone envelope</span>.
+        Set one to <b>No</b> (a rare case — for example, the client does not want fabric on that floor) and
+        that floor's fabric is taken out: the card shows a
+        <i>Less: Bottom Fabric Omitted</i> row and an <i>Adjusted</i> row, and
+        <b>Total Geotextile</b> follows. The amount removed is the <b>actual floor area</b> (plus waste).
+        On the Quote, the non&#8288;-&#8288;woven lines read <i>EXCL. BOTTOM</i>. If bottom geogrid is turned on
+        (below), <span class="field">Bottom of tank</span> locks to <b>No</b> because the geogrid takes the
+        place of that fabric — the floor is only ever deducted once. Turn the bottom geogrid off to change
+        the dropdown again.</div></li>
+
+      <li><div><b>Biaxial Geogrid (optional).</b> Check <span class="field">Enable</span> — it is off by
+        default. <span class="field">Top / Cover Geogrid</span> is sized from the excavation area plus
+        <b>2 ft of overlap on each side</b>; <span class="field">Bottom / Tank Base Geogrid</span> is sized
+        from the tank footprint only; both include the waste %. Quantities are in <b>sq yd</b>. Press
+        <b>Auto&#8288;-&#8288;Calc</b> to reset a field to its calculated value, or type your own — entering
+        <b>0</b> excludes it. Both combine onto the Quote's geogrid line. Typing a bottom quantity changes the
+        geogrid line only; the fabric taken out of the tank floor is always the real floor area. If the
+        cover depth fails the minimum but live&#8288;-&#8288;load FoS is still at least 1.75 and geogrid is
+        entered, the Cover &amp; Load card shows a reinforcement note — acceptance remains subject to Engineer
+        of Record review.</div></li>
+
+      <li><div><b>Watertight Liner (min. 30 mil geomembrane, optional).</b> Check <span class="field">Enable</span>,
+        then choose <span class="field">Liner on Tank Envelope</span> (tank top, bottom, and four sides —
+        AQ&#8288;-&#8288;100&#8288;-&#8288;03.2, no stone required) and/or
+        <span class="field">Liner on Stone Envelope</span> (excavation top, bottom, and four sides at full
+        depth — AQ&#8288;-&#8288;100&#8288;-&#8288;03.4). Quantities are calculated for you in sq yd, with the
+        waste %, and go to the Quote's liner line. Because the liner needs fabric on both faces, each liner
+        you select also adds <b>one matching protection layer of non&#8288;-&#8288;woven</b> (AQ&#8288;-&#8288;100&#8288;-&#8288;03.4
+        Note C): it appears as a <i>Liner Protection Layer</i> row in the Geotextile card, is added into
+        <b>Total Geotextile</b>, and is listed on its own line in the Quote, the Copy text, and the CAD Table.
+        The Fabric on bottom toggles do not reduce it.</div></li>
+
+      <li><div><b>🔵 PT&#8288;-&#8288;ROW™ Pre&#8288;-&#8288;Treatment.</b> Check <span class="field">Enable PT&#8288;-&#8288;ROW™</span>
+        in that card's header, then pick a sizing method. <b>Volume&#8288;-&#8288;Based</b> uses each drainage
+        area's WQV × pretreat % ÷ the crate void volume. <b>Flow&#8288;-&#8288;Based</b> uses the treatment flow in
+        CFS ÷ 0.464 CFS per crate. Add one row per drainage area with <b>+ Add Drainage Area</b>; crate
+        counts round up. The card also sizes the <b>woven monofilament fabric</b> for the taco wrap (bottom,
+        both long sides, and back end, with 18&Prime; of extension each side, plus the waste %), which goes
+        to the Quote's woven geotextile line.</div></li>
+    </ol>
+
+    <div class="callout note">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9.5"/><path d="M12 8v5M12 16h.01"/></svg>
+      <p>Where each one lands on the Quote's "provided by others" table: non&#8288;-&#8288;woven tank wrap and
+      backfill (top two lines), PT&#8288;-&#8288;ROW™ woven fabric, biaxial geogrid, stone backfill, the liner,
+      and — right after the liner — the liner protection non&#8288;-&#8288;woven. Run <b>Calculate</b> again
+      only if you change a project input in the left panel.</p>
+    </div>
+  </div>
+
   <!-- ══ 6. EXPORT ══ -->
   <div class="tool">
     <div class="section-head">
