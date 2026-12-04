@@ -4607,7 +4607,8 @@ def calc_tank(t):
             for area in ptrow_areas:
                 wqv = float(area.get('wqv', 0) or 0)
                 pct = float(area.get('pct', 10) or 10)
-                pt_vol = wqv * pct / 100.0
+                # Round to 2 dp BEFORE ceil — matches single-tank index() (pt_vol = round(..., 2))
+                pt_vol = round(wqv * pct / 100.0, 2)
                 ptrow_total_crates += math.ceil(pt_vol / _ptrow_crate_vol) if _ptrow_crate_vol > 0 else 0
 
     if ptrow_enabled and ptrow_total_crates > 0:
