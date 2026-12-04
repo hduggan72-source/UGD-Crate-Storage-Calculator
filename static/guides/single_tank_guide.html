@@ -505,7 +505,11 @@
     <ol class="steps">
       <li><div><b>📄 Quote</b> — the client-facing quote PDF. Run <b>Calculate</b> and then <b>Calculate
         Price</b> first — Quote does not check for you, and skipping Calculate Price will silently
-        produce a PDF with $0 pricing instead of a warning.</div></li>
+        produce a PDF with $0 pricing instead of a warning. If you turned off bottom fabric (see
+        <b>Fabric on bottom</b> in the Geotextile &amp; Geogrid card) or specified bottom geogrid, the
+        non&#8288;-&#8288;woven geotextile lines already reflect it: the tank line is marked
+        <i>EXCL. BOTTOM</i> (or <i>EXCL. BOTTOM: GEOGRID SUB.</i>) and the backfill line is marked
+        <i>EXCL. BOTTOM</i> when the stone envelope floor is omitted.</div></li>
       <li><div><b>⬇ Report</b> — the internal design summary PDF: full inputs, storage/BOM/load results, and
         the schematic if included. No pricing on it — that's what Quote is for.</div></li>
       <li><div><b>⬇ DXF</b> — a computed module-grid CAD layout: plan view with dimensions, plus a
@@ -521,7 +525,11 @@
         submittal.</div></li>
       <li><div><b>📋 Copy</b> — copies a plain-text summary of the results to your clipboard, ready to paste
         into an email. Stone backfill is always given in <b>cubic yards (yd³)</b> in the copied text, no
-        matter which unit the Stone Backfill card is set to on screen.</div></li>
+        matter which unit the Stone Backfill card is set to on screen. The geotextile lines match the
+        on&#8288;-&#8288;screen card, so when bottom fabric is omitted (by the <b>Fabric on bottom</b> toggles
+        or by bottom geogrid) the tank and/or stone envelope figure is the <b>adjusted</b> quantity and is
+        tagged <i>(less bottom fabric omitted)</i> or <i>(less geogrid bottom substitution)</i>, and
+        <b>Total Geotextile</b> includes the same adjustments.</div></li>
       <li><div><b>📐 CAD Table</b> — an Excel (<code>.xlsx</code>) file for the CAD plan sheet. It starts
         with <b>Total System Storage</b> and the <b>Bill of Materials</b> component quantities (part numbers
         as in the BOM card; contingency units not included; every component listed, 0 when unused), followed
@@ -529,9 +537,21 @@
         Volume, and Geotextile Fabric &amp; Grid Totals), row for row, so the values can be pasted — or linked
         with AutoCAD Data Link — straight into the sheet's tables. Fabric and geogrid are <b>raw plan areas</b>,
         without the Geotextile Waste/Overlap %, and stone volumes have no 10% purchase overage, so they
-        are smaller than the purchase quantities shown on screen. Liner protection and geogrid rows appear
+        are smaller than the purchase quantities shown on screen. The AquaCell Tank and Stone Backfill fabric
+        rows (and Total Fabric) already exclude any floor fabric you omitted with the <b>Fabric on
+        bottom</b> toggles or bottom geogrid. Liner protection and geogrid rows appear
         only when those options are on. Run <b>Calculate</b> first. The filename has no date, so
         re&#8288;-&#8288;exporting for the same project can save over a linked file.</div></li>
+      <li><div><b>🗜 ZIP ALL</b> — bundles the non&#8288;-&#8288;pricing exports into one flat ZIP,
+        <code>AquaCell_Package_&lt;Project&gt;_&lt;MMDDYYYY&gt;.zip</code>: the <b>Report</b> PDF, <b>DXF</b>,
+        <b>Stage CSV</b>, <b>Stage PNG</b>, the <b>Schematic PNG</b>, and the <b>CAD Table</b>. The
+        <b>Quote</b>, <b>CS Export</b>, <b>Details</b>, and the project <code>.json</code> are deliberately
+        <b>not</b> included, so the package contains no pricing exports. Run
+        <b>Calculate</b> first. If an item can't be generated (for example, DXF on a Complex Shape layout),
+        the rest of the ZIP is still delivered, you get an alert naming what was left out, and the same list
+        is saved inside the ZIP as <code>README_missing_files.txt</code>. Each file is generated exactly as
+        if you had clicked its own button, so the geotextile adjustments described above carry through to
+        the CAD Table.</div></li>
     </ol>
 
     <div class="callout note">
