@@ -1035,12 +1035,17 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
             <input type="hidden" id="formGeogridTop"    name="geogrid_top_yd2"    value="{{ results.geogrid_top_yd2 }}">
             <input type="hidden" id="formGeogridBottom" name="geogrid_bottom_yd2" value="{{ results.geogrid_bottom_yd2 }}">
             <input type="hidden" id="formGeogridEnabled" name="geogrid_enabled" value="{{ '1' if form_data.get('geogrid_enabled') == '1' else '0' }}">
+            <!-- Bottom-fabric toggles (1 = fabric under that floor, default). Inside the form so they POST/export. -->
+            <input type="hidden" id="formFabricTankBottom"  name="fabric_tank_bottom"  value="{{ '0' if form_data.get('fabric_tank_bottom') == '0' else '1' }}">
+            <input type="hidden" id="formFabricStoneBottom" name="fabric_stone_bottom" value="{{ '0' if form_data.get('fabric_stone_bottom') == '0' else '1' }}">
             <!-- PT-ROW enabled flag (always present so Flask can read it) -->
             <input type="hidden" id="formPtrowEnabled" name="ptrow_enabled" value="{{ '1' if results.ptrow_enabled else '0' }}">
             {% else %}
             <input type="hidden" id="formGeogridTop"    name="geogrid_top_yd2"    value="">
             <input type="hidden" id="formGeogridBottom" name="geogrid_bottom_yd2" value="">
             <input type="hidden" id="formGeogridEnabled" name="geogrid_enabled" value="0">
+            <input type="hidden" id="formFabricTankBottom"  name="fabric_tank_bottom"  value="1">
+            <input type="hidden" id="formFabricStoneBottom" name="fabric_stone_bottom" value="1">
             <input type="hidden" id="formPtrowEnabled" name="ptrow_enabled" value="0">
             {% endif %}
 
@@ -1663,7 +1668,7 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                         <tr><th>Item</th><th id="geoUnitHeader" style="text-align:right;">Quantity (ft²)</th></tr>
                         <tr><td>AquaCell Tank Only</td><td id="geoTankCell" style="text-align:right;font-weight:bold;"></td></tr>
                         <tr id="geoDeductRow" style="display:none;color:#f59e0b;">
-                            <td style="font-size:11px;padding-left:14px;">↳ Less: Geogrid Bottom Substitution</td>
+                            <td id="geoDeductLabel" style="font-size:11px;padding-left:14px;">↳ Less: Geogrid Bottom Substitution</td>
                             <td id="geoDeductCell" style="text-align:right;font-size:11px;"></td>
                         </tr>
                         <tr id="geoAdjRow" style="display:none;">
@@ -1671,6 +1676,14 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                             <td id="geoTankAdjCell" style="text-align:right;font-size:11px;font-weight:600;color:#10b981;"></td>
                         </tr>
                         <tr><td>Stone Backfill Envelope</td><td id="geoStoneCell" style="text-align:right;font-weight:bold;"></td></tr>
+                        <tr id="geoStoneDeductRow" style="display:none;color:#f59e0b;">
+                            <td style="font-size:11px;padding-left:14px;">↳ Less: Bottom Fabric Omitted (stone envelope floor)</td>
+                            <td id="geoStoneDeductCell" style="text-align:right;font-size:11px;"></td>
+                        </tr>
+                        <tr id="geoStoneAdjRow" style="display:none;">
+                            <td style="font-size:11px;padding-left:14px;font-weight:600;">Adjusted Stone Envelope Non-Woven</td>
+                            <td id="geoStoneAdjCell" style="text-align:right;font-size:11px;font-weight:600;color:#10b981;"></td>
+                        </tr>
                         <tr id="geoLinerProtRow" style="display:none;color:#10b981;">
                             <td style="font-size:11px;">↳ Liner Protection Layer <span style="opacity:0.6;">(AQ-100-03.4)</span></td>
                             <td id="geoLinerProtCell" style="text-align:right;font-size:11px;font-weight:600;"></td>
@@ -1678,6 +1691,26 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                         <tr><td><strong>Total Geotextile</strong></td><td id="geoTotalCell" style="text-align:right;font-weight:bold;"></td></tr>
                         <tr><td style="font-size:12px;opacity:0.7;">Waste/Overlap</td><td style="text-align:right;font-size:12px;opacity:0.7;">{{ results.geoWaste }}%</td></tr>
                     </table>
+
+                    <!-- Bottom-fabric toggles: default YES. NO only for the rare client request for no fabric on that floor. -->
+                    <div style="margin:10px 0 4px;padding:10px 12px;border:1px solid rgba(128,128,128,0.35);border-radius:6px;font-size:12px;">
+                        <div style="font-weight:600;margin-bottom:6px;">Fabric on bottom (non-woven)</div>
+                        <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;">
+                            <label style="display:flex;align-items:center;gap:6px;">Bottom of tank
+                                <select id="fabricTankBottomSel" onchange="onFabricBottomChange()">
+                                    <option value="1">Yes</option><option value="0">No</option>
+                                </select>
+                            </label>
+                            <label style="display:flex;align-items:center;gap:6px;">Bottom of stone envelope
+                                <select id="fabricStoneBottomSel" onchange="onFabricBottomChange()">
+                                    <option value="1">Yes</option><option value="0">No</option>
+                                </select>
+                            </label>
+                        </div>
+                        <div id="fabricTankLockNote" style="display:none;margin-top:6px;font-size:11px;opacity:0.75;">
+                            Bottom-of-tank fabric is omitted because bottom geogrid substitutes for it. Turn off bottom geogrid to change this.
+                        </div>
+                    </div>
 
                     <!-- ── Geogrid section ── -->
                     <div style="margin:10px 12px 4px;padding-top:10px;border-top:1px solid var(--border);">
@@ -1972,15 +2005,45 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                         var _syd2 = Math.round(_sft2 / 9 * 10) / 10;
                         var _tyd2 = Math.round(_tft2 / 9 * 10) / 10;
                         window._geoVals = { ft2: { tank:_gft2, stone:_sft2, total:_tft2 }, yd2: { tank:_gyd2, stone:_syd2, total:_tyd2 } };
+                        // Real floor areas (incl. waste) used when bottom fabric is omitted
+                        var _ftk = {{ results.geo_tank_floor_ft2 }}, _fst = {{ results.geo_stone_floor_ft2 }};
+                        window._geoFloor = { ft2: { tank:_ftk, stone:_fst },
+                                             yd2: { tank:Math.round(_ftk/9*10)/10, stone:Math.round(_fst/9*10)/10 } };
+                        window.onFabricBottomChange = function() {
+                            var t = document.getElementById('fabricTankBottomSel');
+                            var s = document.getElementById('fabricStoneBottomSel');
+                            if (t && !t.disabled) document.getElementById('formFabricTankBottom').value  = t.value;
+                            if (s)                document.getElementById('formFabricStoneBottom').value = s.value;
+                            if (window.setGeoUnit) window.setGeoUnit(window._currentGeoUnit || 'ft2');
+                        };
                         window.setGeoUnit = function(unit) {
                             var v   = window._geoVals[unit];
                             var lbl = unit === 'ft2' ? 'ft²' : 'yd²';
 
-                            // Geogrid bottom deduction
-                            var geoBotYd2 = parseFloat(document.getElementById('formGeogridBottom')?.value) || 0;
-                            var geoBotFt2 = geoBotYd2 * 9;
-                            var deduct    = unit === 'ft2' ? geoBotFt2 : geoBotYd2;
-                            var adjTank   = Math.max(0, v.tank - deduct);
+                            // Bottom-fabric logic. Tank-floor fabric is omitted when bottom
+                            // geogrid substitutes for it OR the tank toggle is NO (applied once).
+                            // Stone-envelope floor fabric is omitted only by its own toggle.
+                            // Deductions use the REAL floor area (+waste), not the geogrid qty.
+                            var geoBotYd2   = parseFloat(document.getElementById('formGeogridBottom')?.value) || 0;
+                            var geogridSub  = geoBotYd2 > 0;
+                            var tankOn      = (document.getElementById('formFabricTankBottom')  || {}).value !== '0';
+                            var stoneOn     = (document.getElementById('formFabricStoneBottom') || {}).value !== '0';
+                            var tankOut     = geogridSub || !tankOn;
+                            var stoneOut    = !stoneOn;
+                            var fl          = window._geoFloor[unit];
+                            var deduct      = tankOut  ? fl.tank  : 0;
+                            var deductS     = stoneOut ? fl.stone : 0;
+                            var adjTank     = Math.round(Math.max(0, v.tank  - deduct)  * 10) / 10;
+                            var adjStone    = Math.round(Math.max(0, v.stone - deductS) * 10) / 10;
+                            window._geoState = { tankOut: tankOut, geogridSub: geogridSub, stoneOut: stoneOut };
+
+                            // Sync the selects (tank select locked to NO while geogrid is on)
+                            var selT = document.getElementById('fabricTankBottomSel');
+                            var selS = document.getElementById('fabricStoneBottomSel');
+                            if (selT) { selT.disabled = geogridSub; selT.value = geogridSub ? '0' : (tankOn ? '1' : '0'); }
+                            if (selS) { selS.value = stoneOn ? '1' : '0'; }
+                            var lockNote = document.getElementById('fabricTankLockNote');
+                            if (lockNote) lockNote.style.display = geogridSub ? '' : 'none';
 
                             // ── Liner protection non-woven (AQ-100-03.4 Note C) ──
                             // The WT geomembrane needs non-woven on both faces; the
@@ -1994,7 +2057,7 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                             // Total = (Tank Only − geogrid bottom substitution) + Stone Envelope
                             // + liner protection. Subtract the same capped deduction shown in
                             // the "Adjusted Tank Non-Woven" row (v.tank − adjTank).
-                            var grandTotal   = Math.round((v.total - (v.tank - adjTank) + protDisp) * 10) / 10;
+                            var grandTotal   = Math.round((v.total - (v.tank - adjTank) - (v.stone - adjStone) + protDisp) * 10) / 10;
 
                             document.getElementById('geoUnitHeader').textContent = 'Quantity (' + lbl + ')';
                             document.getElementById('geoTankCell').textContent   = v.tank.toLocaleString() + ' ' + lbl;
@@ -2016,14 +2079,28 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                             // Show/hide deduction rows
                             var deductRow = document.getElementById('geoDeductRow');
                             var adjRow    = document.getElementById('geoAdjRow');
-                            if (geoBotYd2 > 0) {
+                            if (tankOut) {
                                 deductRow.style.display = '';
                                 adjRow.style.display    = '';
+                                document.getElementById('geoDeductLabel').textContent  = geogridSub
+                                    ? '↳ Less: Geogrid Bottom Substitution'
+                                    : '↳ Less: Bottom Fabric Omitted (tank floor)';
                                 document.getElementById('geoDeductCell').textContent   = '− ' + deduct.toLocaleString() + ' ' + lbl;
                                 document.getElementById('geoTankAdjCell').textContent  = adjTank.toLocaleString() + ' ' + lbl;
                             } else {
                                 deductRow.style.display = 'none';
                                 adjRow.style.display    = 'none';
+                            }
+                            var sDeductRow = document.getElementById('geoStoneDeductRow');
+                            var sAdjRow    = document.getElementById('geoStoneAdjRow');
+                            if (stoneOut) {
+                                sDeductRow.style.display = '';
+                                sAdjRow.style.display    = '';
+                                document.getElementById('geoStoneDeductCell').textContent = '− ' + deductS.toLocaleString() + ' ' + lbl;
+                                document.getElementById('geoStoneAdjCell').textContent    = adjStone.toLocaleString() + ' ' + lbl;
+                            } else {
+                                sDeductRow.style.display = 'none';
+                                sAdjRow.style.display    = 'none';
                             }
 
                             document.getElementById('geoUnitFt2').style.background = unit === 'ft2' ? 'rgba(255,255,255,0.25)' : 'transparent';
@@ -3776,6 +3853,10 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                     const el = document.querySelector(`[name="${k}"]`);
                     if (el) el.value = data[k];
                 });
+                // Bottom-fabric toggles: older JSONs lack them → default YES, never inherit the previous project's.
+                ['fabric_tank_bottom', 'fabric_stone_bottom'].forEach(k => {
+                    if (!(k in data)) { const el = document.querySelector(`[name="${k}"]`); if (el) el.value = '1'; }
+                });
                 restoreVoidAndPtrow(data);
                 // Pricing multipliers: older JSON files predate these keys — fall back
                 // to the 10% defaults rather than keeping the current project's values.
@@ -4421,8 +4502,13 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
         const gridBotFt2 = (gridOn && num('geogridBottomQty') > 0) ? t.grid_bottom_raw_ft2 : 0;
         // Bottom geogrid substitutes tank-floor non-woven (capped deduction,
         // same as the Quote's "Adjusted Tank Non-Woven").
-        const tankFabricFt2  = Math.max(0, t.geo_tank_raw_ft2 - gridBotFt2);
-        const fabricTotalFt2 = tankFabricFt2 + t.geo_stone_raw_ft2 + linerProtFt2;
+        // Raw floor areas are deducted once: tank floor when bottom geogrid is
+        // listed OR the tank-bottom fabric toggle is NO; stone floor by its toggle.
+        const tankFloorOut  = (gridBotFt2 > 0) || (document.getElementById('formFabricTankBottom')?.value  === '0');
+        const stoneFloorOut = (document.getElementById('formFabricStoneBottom')?.value === '0');
+        const tankFabricFt2  = Math.max(0, t.geo_tank_raw_ft2  - (tankFloorOut  ? t.geo_tank_floor_raw_ft2  : 0));
+        const stoneFabricFt2 = Math.max(0, t.geo_stone_raw_ft2 - (stoneFloorOut ? t.geo_stone_floor_raw_ft2 : 0));
+        const fabricTotalFt2 = tankFabricFt2 + stoneFabricFt2 + linerProtFt2;
 
         // Bill of Materials quantities, read from the BOM card on screen (no
         // contingency). Fixed row count — every component is always listed,
@@ -4474,7 +4560,7 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
             ['Geotextile Fabric & Grid Totals', '', ''],
             ['Geotextile Layer', 'sq ft (ft²)', 'sq yd (yd²)'],
             ['AquaCell Tank', f(tankFabricFt2), f(tankFabricFt2 / 9)],
-            ['Stone Backfill', f(t.geo_stone_raw_ft2), f(t.geo_stone_raw_ft2 / 9)],
+            ['Stone Backfill', f(stoneFabricFt2), f(stoneFabricFt2 / 9)],
             ...(linerProtFt2 > 0 ? [['Liner Protection Layer (AQ-100-03.4)', f(linerProtFt2), f(linerProtFt2 / 9)]] : []),
             ['Total Fabric', f(fabricTotalFt2), f(fabricTotalFt2 / 9)],
             ['Total Woven Geo (PT-ROW™)', f(t.woven_raw_ft2), f(t.woven_raw_ft2 / 9)],
@@ -4608,10 +4694,11 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
         // Tank wrap: when geogrid bottom substitution is active, report the
         // ADJUSTED tank non-woven (same figure as the dashboard and the PDF
         // quote line A), not the gross tank-only total.
-        const _geoAdjRow = document.getElementById('geoAdjRow');
-        const _geoSubActive = !!_geoAdjRow && _geoAdjRow.style.display !== 'none';
+        const _gs = window._geoState || {};
+        const _geoSubActive = !!_gs.tankOut;
+        const _geoStoneSubActive = !!_gs.stoneOut;
         const geoTank  = _geoSubActive ? txt('geoTankAdjCell') : txt('geoTankCell');
-        const geoStone = txt('geoStoneCell');
+        const geoStone = _geoStoneSubActive ? txt('geoStoneAdjCell') : txt('geoStoneCell');
         const geoTotal = txt('geoTotalCell');
         const geoWastePct = (document.querySelector('input[name="geoWaste"]')?.value || '0').trim();
         const geoWasteLabel = geoWastePct !== '0' ? `  (w/ ${geoWastePct}% overlap)` : '';
@@ -4660,8 +4747,8 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
             `12" Top Adapters (3085857) ea.:                   ${topAdapters12}`,
             `16" Top Adapters (2476842000) ea.:                ${topAdapters16}`,
             ...(parseFloat(largePipeQty) > 0 ? [`Large Diameter Pipe Connection (18"–30") ea.:    ${largePipeQty}`] : []),
-            `AquaCell Tank Wrap Geotextile (${geoUnit}):              ${geoTank}${geoWasteLabel}${_geoSubActive ? '  (less geogrid bottom substitution)' : ''}`,
-            `Stone Backfill Envelope Geotextile (${geoUnit}):         ${geoStone}${geoWasteLabel}`,
+            `AquaCell Tank Wrap Geotextile (${geoUnit}):              ${geoTank}${geoWasteLabel}${_geoSubActive ? (_gs.geogridSub ? '  (less geogrid bottom substitution)' : '  (less bottom fabric omitted)') : ''}`,
+            `Stone Backfill Envelope Geotextile (${geoUnit}):         ${geoStone}${geoWasteLabel}${_geoStoneSubActive ? '  (less bottom fabric omitted)' : ''}`,
             ...(linerProtYd2 > 0 ? [`Liner Protection Geotextile (${geoUnit}):                ${linerProtDisp}  (AQ-100-03.4)`] : []),
             `Total Geotextile (${geoUnit}):                           ${geoTotal}${geoWasteLabel}`,
             ...(parseFloat(geogridTop)    > 0 ? [`Biaxial Geogrid - Top/Cover (sq yd):              ${geogridTop}${geoWasteLabel}`]    : []),
