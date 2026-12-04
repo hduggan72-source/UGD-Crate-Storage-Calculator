@@ -1991,7 +1991,10 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                             var protStoneYd2 = parseFloat(document.getElementById('formLinerStoneQty')?.value) || 0;
                             var protYd2      = protTankYd2 + protStoneYd2;
                             var protDisp     = unit === 'ft2' ? protYd2 * 9 : protYd2;
-                            var grandTotal   = Math.round((v.total + protDisp) * 10) / 10;
+                            // Total = (Tank Only − geogrid bottom substitution) + Stone Envelope
+                            // + liner protection. Subtract the same capped deduction shown in
+                            // the "Adjusted Tank Non-Woven" row (v.tank − adjTank).
+                            var grandTotal   = Math.round((v.total - (v.tank - adjTank) + protDisp) * 10) / 10;
 
                             document.getElementById('geoUnitHeader').textContent = 'Quantity (' + lbl + ')';
                             document.getElementById('geoTankCell').textContent   = v.tank.toLocaleString() + ' ' + lbl;
@@ -4602,7 +4605,12 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
 
         // --- Geotextile (read from live cells) ---
         const geoUnit  = (window._currentGeoUnit === 'yd2') ? 'yd²' : 'ft²';
-        const geoTank  = txt('geoTankCell');
+        // Tank wrap: when geogrid bottom substitution is active, report the
+        // ADJUSTED tank non-woven (same figure as the dashboard and the PDF
+        // quote line A), not the gross tank-only total.
+        const _geoAdjRow = document.getElementById('geoAdjRow');
+        const _geoSubActive = !!_geoAdjRow && _geoAdjRow.style.display !== 'none';
+        const geoTank  = _geoSubActive ? txt('geoTankAdjCell') : txt('geoTankCell');
         const geoStone = txt('geoStoneCell');
         const geoTotal = txt('geoTotalCell');
         const geoWastePct = (document.querySelector('input[name="geoWaste"]')?.value || '0').trim();
@@ -4652,7 +4660,7 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
             `12" Top Adapters (3085857) ea.:                   ${topAdapters12}`,
             `16" Top Adapters (2476842000) ea.:                ${topAdapters16}`,
             ...(parseFloat(largePipeQty) > 0 ? [`Large Diameter Pipe Connection (18"–30") ea.:    ${largePipeQty}`] : []),
-            `AquaCell Tank Wrap Geotextile (${geoUnit}):              ${geoTank}${geoWasteLabel}`,
+            `AquaCell Tank Wrap Geotextile (${geoUnit}):              ${geoTank}${geoWasteLabel}${_geoSubActive ? '  (less geogrid bottom substitution)' : ''}`,
             `Stone Backfill Envelope Geotextile (${geoUnit}):         ${geoStone}${geoWasteLabel}`,
             ...(linerProtYd2 > 0 ? [`Liner Protection Geotextile (${geoUnit}):                ${linerProtDisp}  (AQ-100-03.4)`] : []),
             `Total Geotextile (${geoUnit}):                           ${geoTotal}${geoWasteLabel}`,
