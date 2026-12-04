@@ -3131,7 +3131,7 @@ function renderPtrowTable() {
             custInp.remove();
         }
 
-        const ptVol   = area.wqv * area.pct / 100;
+        const ptVol   = pyRound2(area.wqv * area.pct / 100);
         const nCrates = vol > 0 ? Math.ceil(ptVol / vol) : 0;
         totalCrates  += nCrates;
         pvol.textContent = ptVol.toFixed(1);
@@ -3160,6 +3160,17 @@ function renderPtrowTable() {
     updatePtrowOutputs(totalCrates);
 }
 
+// Python-round(x, 2) emulation (half-to-even on exact binary ties) so the browser counts
+// PT-ROW crates from the same 2-dp volume the server uses: ceil(round(wqv*pct/100, 2) / crate_vol).
+function pyRound2(x) {
+    var t8 = x * 8;
+    if (isFinite(x) && Math.floor(t8) === t8 && Math.abs(t8 % 2) === 1) {
+        var n = Math.floor(x * 100);
+        return (n % 2 === 0 ? n : n + 1) / 100;
+    }
+    return Number(x.toFixed(2));
+}
+
 function updatePtrowOutputs(knownTotal) {
     const r   = window._lastTankResult;
     const vol = r ? r.ptrow_crate_vol || 10.25 : 10.25;
@@ -3171,14 +3182,14 @@ function updatePtrowOutputs(knownTotal) {
         total = knownTotal;
     } else {
         window._ptrowAreas.forEach(a => {
-            total += vol > 0 ? Math.ceil(a.wqv * a.pct / 100 / vol) : 0;
+            total += vol > 0 ? Math.ceil(pyRound2(a.wqv * a.pct / 100) / vol) : 0;
         });
         // Update per-row outputs
         const tbody = document.getElementById('ptrowTableBody');
         if (tbody) window._ptrowAreas.forEach((a, i) => {
             const tr = tbody.children[i];
             if (!tr) return;
-            const ptv = a.wqv * a.pct / 100;
+            const ptv = pyRound2(a.wqv * a.pct / 100);
             const nc  = vol > 0 ? Math.ceil(ptv / vol) : 0;
             const pvEl = tr.querySelector('.pt-pvol');
             const ncEl = tr.querySelector('.pt-nc');
