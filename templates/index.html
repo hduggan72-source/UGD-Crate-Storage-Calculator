@@ -993,19 +993,11 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                 </div>
             </div>
 
-            <!-- Options -->
+            <!-- Stage Storage Increment (schematic + stage storage table are always included in the report) -->
             <div class="section-card">
-                <div class="section-card-header" onclick="toggleCard(this)"><span>Report Options</span><span class="collapse-arrow">▼</span></div>
+                <div class="section-card-header" onclick="toggleCard(this)"><span>Stage Storage Increment</span><span class="collapse-arrow">▼</span></div>
                 <div class="section-card-body options-container" style="margin:0;padding:12px 14px;border-radius:0;">
-                    <label style="display:block;">
-                        <input type="checkbox" name="include_schematic" id="include_schematic" value="yes" checked>
-                        Include Schematic Layout in PDF Report
-                    </label>
-                    <label style="margin-top:12px;">
-                        <input type="checkbox" name="include_stage_storage" value="yes" {{ 'checked' if form_data.get('include_stage_storage') == 'yes' else '' }}>
-                        Include Stage Storage Table (for detention routing)
-                    </label>
-                    <div style="margin-top:12px; display:flex; align-items:center; gap:10px;">
+                    <div style="display:flex; align-items:center; gap:10px;">
                         <label style="margin:0; white-space:nowrap;">Stage Storage Increment</label>
                         <select name="stage_increment_in" style="width:auto;">
                             <option value="1" {{ 'selected' if form_data.get('stage_increment_in') == '1' else '' }}>1 inch</option>
@@ -3483,8 +3475,8 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
         formData.set('liner_stone_yd2', document.getElementById('formLinerStoneQty')?.value ?? '0');
 
         const canvas = document.getElementById('sheet');
-        const includeSchematic = document.getElementById('include_schematic').checked;
-        if (includeSchematic && canvas) {
+        // Schematic is always included; complex shapes simply have no drawable canvas image.
+        if (canvas) {
             // WebP, not PNG — tested against a real dense 120x200ft/8-layer schematic:
             // PNG 221KB vs WebP@0.85 ~105KB (JPEG was actually worse than PNG here —
             // line-art/flat-color content compresses better losslessly than via JPEG's

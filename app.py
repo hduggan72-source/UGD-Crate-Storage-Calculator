@@ -1746,8 +1746,8 @@ def index():
         contingency_units    = int(request.form.get('contingency_units', 0) or 0)
         contingency_overridden = request.form.get('contingency_overridden', '0')
         project_notes     = request.form.get('project_notes', '')
-        include_stage_storage = request.form.get('include_stage_storage') == 'yes'
-        include_schematic     = request.form.get('include_schematic') == 'yes'
+        include_stage_storage = True   # always included (Report Options removed from UI)
+        include_schematic     = True   # always included when a schematic image is supplied
         stage_increment_in    = int(request.form.get('stage_increment_in', 12) or 12)
         shape_mode            = request.form.get('shape_mode', 'rectangle')
 
@@ -7682,8 +7682,8 @@ def download_pdf():
     geoWaste          = int(request.form.get('geoWaste', 10) or 10)
     project_notes     = request.form.get('project_notes', '')
     min_storage       = float(request.form.get('min_storage', 0) or 0)
-    include_stage_storage = request.form.get('include_stage_storage') == 'yes'
-    include_schematic     = request.form.get('include_schematic') == 'yes'
+    include_stage_storage = True   # always included (Report Options removed from UI)
+    include_schematic     = True   # always included when a schematic image is supplied
     schematic_image       = request.form.get('schematic_image')
     stage_increment_in    = int(request.form.get('stage_increment_in', 12) or 12)
     shape_mode            = request.form.get('shape_mode', 'rectangle')
