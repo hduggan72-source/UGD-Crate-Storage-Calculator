@@ -757,14 +757,14 @@
                 </div>
                 <div class="input-group">
                     <label>Configuration</label>
-                    <select id="f_config" onchange="syncSCOnlyLayers(); saveDraft()">
+                    <select id="f_config" onchange="syncSCOnlyLayers(); refreshMtPtrow()">
                         <option value="SC">SC — Standard</option>
                         <option value="EX">EX — Extra Strong</option>
                     </select>
                 </div>
                 <div class="input-group">
                     <label>Number of Layers</label>
-                    <select id="f_layers" onchange="saveDraft()">
+                    <select id="f_layers" onchange="refreshMtPtrow()">
                         <option value="1" selected>1</option>
                         <option value="2">2</option>
                         <option value="3">3</option>
@@ -1015,10 +1015,23 @@
             </div>
             <div id="ptrowSection" style="display:none;padding:10px;background:var(--card);border:1px solid var(--border);border-radius:5px;margin-bottom:10px;">
                 <div style="font-size:11px;opacity:0.6;margin-bottom:8px;line-height:1.5;">
-                    Crate void volume uses this tank's config/layers for single-layer PT-ROW™.
+                    Crate void volume uses this tank's config and the PT-ROW™ layers selected below.
                     Woven fabric = taco wrap per AQ-100-25. Flows to Quote line C.
                 </div>
                 <div id="ptrowConfigInfo" style="font-size:11px;padding:6px 8px;background:rgba(124,58,237,0.1);border-radius:4px;margin-bottom:8px;opacity:0.8;"></div>
+
+                <div style="display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-bottom:8px;">
+                    <label style="font-size:11px;font-weight:600;">PT-ROW LAYERS
+                        <select id="f_ptrow_layers" onchange="refreshMtPtrow()" style="margin-left:6px;width:auto;">
+                            <option value="1">1</option>
+                            <option value="2">2</option>
+                            <option value="3">3</option>
+                        </select>
+                    </label>
+                    <label style="font-size:11px;font-weight:600;"># OF ROWS
+                        <input type="number" id="f_ptrow_rows" min="1" step="1" value="1" oninput="refreshMtPtrow()" style="margin-left:6px;width:72px;">
+                    </label>
+                </div>
 
                 <!-- Method toggle -->
                 <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
@@ -1097,6 +1110,7 @@
                 <div id="ptrowFabricInfo" style="display:none;margin-top:8px;padding:7px 10px;background:rgba(124,58,237,0.08);border:1px solid rgba(124,58,237,0.3);border-radius:4px;font-size:11px;">
                     Woven fabric: <strong id="ptrowFabWidth">—</strong> × <strong id="ptrowFabLength">—</strong> =
                     <strong style="color:#7c3aed;" id="ptrowFabYd2">—</strong> sq yd
+                    <div id="ptrowLayoutLine" style="margin-top:4px;"></div>
                 </div>
             </div>
 
@@ -1540,6 +1554,7 @@ function defaultTankData(label) {
         large_pipe_qty: 0, large_pipe_18: 0, large_pipe_24: 0, large_pipe_36: 0, large_pipe_gt36: 0,
         ptrow_enabled: false, ptrow_areas: [{label:'Area 1', wqv:0, pct:10}],
         ptrow_flow_areas: [{label:'Area 1', cfs:0}], ptrow_method: 'volume',
+        ptrow_layers: 1, ptrow_rows: 1,
         liner_on_tank: false, liner_on_stone: false,
         geogrid_enabled: false, liner_enabled: false,
     };
@@ -1754,6 +1769,8 @@ function loadEditor(idx) {
     window._ptrowAreas     = JSON.parse(JSON.stringify(tanks[idx].ptrow_areas      || [{label:'Area 1', wqv:0, pct:10}]));
     window._ptrowFlowAreas = JSON.parse(JSON.stringify(tanks[idx].ptrow_flow_areas || [{label:'Area 1', cfs:0}]));
     window._mtPtrowMethod  = tanks[idx].ptrow_method || 'volume';
+    document.getElementById('f_ptrow_layers').value = tanks[idx].ptrow_layers || 1;
+    document.getElementById('f_ptrow_rows').value   = tanks[idx].ptrow_rows || 1;
     setMtPtrowMethod(window._mtPtrowMethod);
     renderPtrowTable();
 
@@ -1821,6 +1838,8 @@ function saveDraft() {
     tanks[activeIdx].ptrow_areas      = JSON.parse(JSON.stringify(window._ptrowAreas || []));
     tanks[activeIdx].ptrow_flow_areas = JSON.parse(JSON.stringify(window._ptrowFlowAreas || []));
     tanks[activeIdx].ptrow_method     = window._mtPtrowMethod || 'volume';
+    tanks[activeIdx].ptrow_layers     = mtPtrowStack();
+    tanks[activeIdx].ptrow_rows       = mtPtrowRowCount();
     const lnkTank  = document.getElementById('f_liner_on_tank');
     const lnkStone = document.getElementById('f_liner_on_stone');
     if (lnkTank)  tanks[activeIdx].liner_on_tank  = lnkTank.checked;
@@ -2010,7 +2029,7 @@ function showResults(r) {
     // Update PT-ROW config info banner
     const ptCfgEl = document.getElementById('ptrowConfigInfo');
     if (ptCfgEl && r.ptrow_crate_vol) {
-        ptCfgEl.textContent = `Config: ${r.config} single-layer  |  Crate void vol: ${r.ptrow_crate_vol} ft³  |  Layer ht: ${r.ptrow_layer_ht} ft  |  Wrap ext: 1.5 ft (18")`;
+        ptCfgEl.textContent = `Config: ${r.config}  |  Single-layer void vol: ${r.ptrow_crate_vol} ft³  |  Layer ht: ${r.ptrow_layer_ht} ft  |  Wrap ext: 18" / 36" / 48" for 1 / 2 / 3 layers`;
     }
 }
 
@@ -2115,7 +2134,7 @@ function renderGeoDisplays(r) {
     const ptrowFabEl = document.getElementById('r_ptrow_woven');
     if (ptrowFabEl) {
         ptrowFabEl.textContent = r.ptrow_enabled && r.ptrow_total_crates > 0
-            ? r.ptrow_total_crates + ' crates → ' + mtAreaFromYd2(r.ptrow_woven_yd2 || 0).toLocaleString() + ' ' + a + ' woven'
+            ? r.ptrow_total_crates + ' crates (' + (r.ptrow_layers || 1) + '-layer, ' + (r.ptrow_rows || 1) + ' row(s)) → ' + mtAreaFromYd2(r.ptrow_woven_yd2 || 0).toLocaleString() + ' ' + a + ' woven'
             : '—';
     }
 
@@ -3010,10 +3029,55 @@ function setMtPtrowMethod(m) {
     saveDraft();
 }
 
+// ── PT-ROW layers / rows — mirrors app.py ptrow_layout() ─────────
+function mtPtrowHeights() {
+    return document.getElementById('f_config').value === 'SC' ? [1.394, 2.707, 4.019] : [1.509, 3.018, 4.528];
+}
+function mtPtrowStack() {
+    const sel  = document.getElementById('f_ptrow_layers');
+    const tank = parseInt(document.getElementById('f_layers').value, 10) || 1;
+    return Math.max(1, Math.min(parseInt(sel.value, 10) || 1, 3, tank));
+}
+function mtPtrowRowCount() {
+    return Math.max(1, parseInt(document.getElementById('f_ptrow_rows').value, 10) || 1);
+}
+function mtPtrowPosVol() {
+    const ratio = document.getElementById('f_config').value === 'SC' ? 0.95486 : 0.92633;
+    return Number((MODULE_WID * MODULE_LEN * mtPtrowHeights()[mtPtrowStack() - 1] * ratio).toFixed(4));
+}
+function mtPtrowSyncLayerOptions() {
+    const sel  = document.getElementById('f_ptrow_layers');
+    const tank = parseInt(document.getElementById('f_layers').value, 10) || 1;
+    Array.from(sel.options).forEach(o => { o.disabled = parseInt(o.value, 10) > tank; });
+    if (parseInt(sel.value, 10) > tank) sel.value = String(Math.min(tank, 3));
+}
+function mtPtrowShowFabric(positions) {
+    const fabEl = document.getElementById('ptrowFabricInfo');
+    if (!fabEl) return;
+    if (positions <= 0) { fabEl.style.display = 'none'; return; }
+    const stack  = mtPtrowStack(), nRows = mtPtrowRowCount();
+    const ht     = mtPtrowHeights()[stack - 1];
+    const wrap   = { 1: 1.5, 2: 3.0, 3: 4.0 }[stack];
+    const perRow = Math.ceil(positions / nRows);
+    const fabW   = nRows * MODULE_WID + 2*ht + 2*wrap;
+    const fabL   = perRow * MODULE_LEN + 2*wrap;
+    const fabYd2 = Math.ceil(fabW * fabL * (1 + mtGeoWastePct()/100) / 9);
+    fabEl.style.display = 'block';
+    setEl('ptrowFabWidth',  fabW.toFixed(2) + ' ft');
+    setEl('ptrowFabLength', fabL.toFixed(2) + ' ft');
+    setEl('ptrowFabYd2',    fabYd2.toLocaleString());
+    const flowNote = (window._mtPtrowMethod === 'flow' && stack > 1) ? ' — flow sizing gives upper layers no flow credit' : '';
+    setEl('ptrowLayoutLine', `Layout: ${stack}-layer × ${nRows} row(s) × ${perRow} long = ${perRow*nRows*stack} crates installed (row length ${(perRow*MODULE_LEN).toFixed(1)} ft)${flowNote}`);
+}
+function refreshMtPtrow() {
+    mtPtrowSyncLayerOptions();
+    if (window._mtPtrowMethod === 'flow') renderPtrowFlowTable();
+    else renderPtrowTable();
+}
+
 function renderPtrowFlowTable() {
-    var r   = window._lastTankResult;
-    var lh  = r ? r.ptrow_layer_ht || 1.394 : 1.394;
-    var gw  = mtGeoWastePct();
+    mtPtrowSyncLayerOptions();
+    var stack = mtPtrowStack();
     var tbody = document.getElementById('ptrowFlowTableBody');
     if (!tbody) return;
     while (tbody.children.length > window._ptrowFlowAreas.length) tbody.removeChild(tbody.lastChild);
@@ -3041,7 +3105,7 @@ function renderPtrowFlowTable() {
         if (document.activeElement !== lblE) lblE.value = area.label;
         if (document.activeElement !== cfsE) cfsE.value = area.cfs || '';
         rawE.textContent = raw > 0 ? raw.toFixed(2) : '—';
-        ncE.textContent  = nc;
+        ncE.textContent  = nc * stack;
         lblE.oninput = (idx => function() { window._ptrowFlowAreas[idx].label = this.value; saveDraft(); })(i);
         cfsE.oninput = (idx => function() {
             window._ptrowFlowAreas[idx].cfs = parseFloat(this.value.replace(/[^0-9.]/g,'')) || 0;
@@ -3050,20 +3114,8 @@ function renderPtrowFlowTable() {
         delE.innerHTML = window._ptrowFlowAreas.length > 1
             ? `<button type="button" onclick="removePtrowFlowAreaMt(${i})" style="background:#ef4444;color:#fff;border:none;border-radius:3px;padding:1px 5px;cursor:pointer;font-size:10px;">✕</button>` : '';
     });
-    setEl('ptrowTotalCratesFlowEditor', total);
-    if (r && total > 0) {
-        const wrap = 1.5;
-        const fabW = MODULE_WID + 2*lh + 2*wrap;
-        const fabL = total * MODULE_LEN + 2*wrap;
-        const fabYd2 = Math.ceil(fabW * fabL * (1 + gw/100) / 9);
-        const fabEl = document.getElementById('ptrowFabricInfo');
-        if (fabEl) {
-            fabEl.style.display = 'block';
-            setEl('ptrowFabWidth',  fabW.toFixed(2) + ' ft');
-            setEl('ptrowFabLength', fabL.toFixed(2) + ' ft');
-            setEl('ptrowFabYd2',    fabYd2.toLocaleString() + ' sq yd');
-        }
-    }
+    setEl('ptrowTotalCratesFlowEditor', total * stack);
+    mtPtrowShowFabric(total);
     saveDraft();
 }
 
@@ -3071,11 +3123,6 @@ window.addPtrowFlowAreaMt  = function() { window._ptrowFlowAreas.push({label:'Ar
 window.removePtrowFlowAreaMt = function(i) { window._ptrowFlowAreas.splice(i,1); renderPtrowFlowTable(); };
 
 function renderPtrowTable() {
-    const r   = window._lastTankResult;
-    const vol = r ? r.ptrow_crate_vol || 10.25 : 10.25;
-    const lh  = r ? r.ptrow_layer_ht  || 1.394 : 1.394;
-    const gw  = mtGeoWastePct();
-
     const tbody = document.getElementById('ptrowTableBody');
     if (!tbody) return;
 
@@ -3094,15 +3141,12 @@ function renderPtrowTable() {
         tbody.appendChild(tr);
     }
 
-    let totalCrates = 0;
     window._ptrowAreas.forEach((area, i) => {
         const tr    = tbody.children[i];
         const lbl   = tr.querySelector('.pt-lbl');
         const wqvEl = tr.querySelector('.pt-wqv');
         const pctCell = tr.querySelector('.pt-pct-cell');
         const pctEl = tr.querySelector('.pt-pct');
-        const pvol  = tr.querySelector('.pt-pvol');
-        const nc    = tr.querySelector('.pt-nc');
         const delTd = tr.children[5];
 
         if (document.activeElement !== lbl)   lbl.value   = area.label;
@@ -3131,12 +3175,6 @@ function renderPtrowTable() {
             custInp.remove();
         }
 
-        const ptVol   = pyRound2(area.wqv * area.pct / 100);
-        const nCrates = vol > 0 ? Math.ceil(ptVol / vol) : 0;
-        totalCrates  += nCrates;
-        pvol.textContent = ptVol.toFixed(1);
-        nc.textContent   = nCrates;
-
         lbl.oninput   = (idx => function() { window._ptrowAreas[idx].label = this.value; saveDraft(); })(i);
         wqvEl.oninput = (idx => function() {
             window._ptrowAreas[idx].wqv = parseFloat(this.value.replace(/[^0-9.]/g,'')) || 0;
@@ -3157,7 +3195,7 @@ function renderPtrowTable() {
             : '';
     });
 
-    updatePtrowOutputs(totalCrates);
+    updatePtrowOutputs();
 }
 
 // Python-round(x, 2) emulation (half-to-even on exact binary ties) so the browser counts
@@ -3171,51 +3209,28 @@ function pyRound2(x) {
     return Number(x.toFixed(2));
 }
 
-function updatePtrowOutputs(knownTotal) {
-    const r   = window._lastTankResult;
-    const vol = r ? r.ptrow_crate_vol || 10.25 : 10.25;
-    const lh  = r ? r.ptrow_layer_ht  || 1.394 : 1.394;
-    const gw  = mtGeoWastePct();
+function updatePtrowOutputs() {
+    mtPtrowSyncLayerOptions();
+    const vol   = mtPtrowPosVol();
+    const stack = mtPtrowStack();
 
-    let total = 0;
-    if (knownTotal !== undefined) {
-        total = knownTotal;
-    } else {
-        window._ptrowAreas.forEach(a => {
-            total += vol > 0 ? Math.ceil(pyRound2(a.wqv * a.pct / 100) / vol) : 0;
-        });
-        // Update per-row outputs
-        const tbody = document.getElementById('ptrowTableBody');
-        if (tbody) window._ptrowAreas.forEach((a, i) => {
-            const tr = tbody.children[i];
-            if (!tr) return;
-            const ptv = pyRound2(a.wqv * a.pct / 100);
-            const nc  = vol > 0 ? Math.ceil(ptv / vol) : 0;
-            const pvEl = tr.querySelector('.pt-pvol');
-            const ncEl = tr.querySelector('.pt-nc');
-            if (pvEl) pvEl.textContent = ptv.toFixed(1);
-            if (ncEl) ncEl.textContent = nc;
-        });
-    }
+    let positions = 0;
+    const tbody = document.getElementById('ptrowTableBody');
+    window._ptrowAreas.forEach((a, i) => {
+        const ptv  = pyRound2(a.wqv * a.pct / 100);
+        const nPos = vol > 0 ? Math.ceil(ptv / vol) : 0;
+        positions += nPos;
+        const tr = tbody ? tbody.children[i] : null;
+        if (!tr) return;
+        const pvEl = tr.querySelector('.pt-pvol');
+        const ncEl = tr.querySelector('.pt-nc');
+        if (pvEl) pvEl.textContent = ptv.toFixed(1);
+        if (ncEl) ncEl.textContent = nPos * stack;
+    });
 
-    setEl('ptrowTotalCratesEditor', total);
-
-    if (total > 0) {
-        const wrap  = 1.5;
-        const fabW  = MODULE_WID + 2*lh + 2*wrap;
-        const fabL  = total * MODULE_LEN + 2*wrap;
-        const fabYd2 = Math.ceil(fabW * fabL * (1 + gw/100) / 9);
-        const fabEl = document.getElementById('ptrowFabricInfo');
-        if (fabEl) {
-            fabEl.style.display = 'block';
-            setEl('ptrowFabWidth',  fabW.toFixed(2) + ' ft');
-            setEl('ptrowFabLength', fabL.toFixed(2) + ' ft');
-            setEl('ptrowFabYd2',    fabYd2.toLocaleString() + ' sq yd');
-        }
-    } else {
-        const fabEl = document.getElementById('ptrowFabricInfo');
-        if (fabEl) fabEl.style.display = 'none';
-    }
+    setEl('ptrowTotalCratesEditor', positions * stack);
+    // The flow table owns the fabric box while Flow-Based is active
+    if (window._mtPtrowMethod !== 'flow') mtPtrowShowFabric(positions);
     saveDraft();
 }
 
@@ -3318,6 +3333,7 @@ function copyToClipboard() {
         ...(totLinerProtU > 0 ? [`Non-Woven Geo — Liner Protection (${uA}):          ${fmtI(totLinerProtU)}  (AQ-100-03.4)`] : []),
         `Total Non-Woven Geotextile (${uA}):                ${fmt(totGeoGrandU)}${wasteLabel}`,
         ...(totPtrowWovenU > 0 ? [`PT-ROW™ Woven Fabric (${uA}):                      ${fmtI(totPtrowWovenU)}${wasteLabel}${totPtrowCrates > 0 ? '  (' + totPtrowCrates + ' crates)' : ''}`] : []),
+        ...calcedResults.filter(r => r.ptrow_total_crates > 0).map(r => `  ${r.tank_label}: PT-ROW™ ${r.ptrow_layers}-layer, ${r.ptrow_rows} row(s) x ${r.ptrow_per_row} long`),
         ...(totGeogridTopU > 0 ? [`Biaxial Geogrid — Top (${uA}):                     ${fmtI(totGeogridTopU)}${wasteLabel}`]  : []),
         ...(totGeogridBotU > 0 ? [`Biaxial Geogrid — Bottom (${uA}):                  ${fmtI(totGeogridBotU)}${wasteLabel}`]  : []),
         ...(totLinerTotalU > 0 ? [`Watertight Liner Total (${uA}):                    ${fmtI(totLinerTotalU)}${wasteLabel}`]  : []),

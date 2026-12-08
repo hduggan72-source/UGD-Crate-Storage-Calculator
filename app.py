@@ -130,6 +130,53 @@ def _check_beta_layer_cap():
 MODULE_WID = 1.9685   # ft
 MODULE_LEN = 3.937    # ft
 
+# ── PT-ROW™ stacked / multi-row layout (AQ-100-25) ───────────────
+# Wrap extension by PT-ROW stack height (note 1.2: 18" / 36" / 48").
+PTROW_WRAP_EXT_FT = {1: 1.5, 2: 3.0, 3: 4.0}
+
+
+def ptrow_stack_layers(requested, tank_layers):
+    """PT-ROW stack height: 1-3 layers, never taller than the tank."""
+    try:
+        n = int(float(requested))
+    except (TypeError, ValueError, OverflowError):
+        n = 1
+    return max(1, min(n, 3, int(tank_layers)))
+
+
+def ptrow_row_count(requested):
+    """Number of side-by-side PT-ROW rows (minimum 1)."""
+    try:
+        n = int(float(requested))
+    except (TypeError, ValueError, OverflowError):
+        n = 1
+    return max(1, n)
+
+
+def ptrow_layout(positions_required, stack, rows, layer_heights, waste_pct):
+    """
+    Layout and woven fabric for a PT-ROW.
+    A "position" is one crate footprint; it holds `stack` crates.
+    Adjacent rows share one wrap (bottom spans all rows, two outer sides only).
+    """
+    height = layer_heights[stack - 1]
+    wrap = PTROW_WRAP_EXT_FT[stack]
+    out = {'positions': 0, 'per_row': 0, 'crates': 0, 'height': height, 'wrap': wrap,
+           'fab_w': 0.0, 'fab_l': 0.0, 'raw_ft2': 0.0, 'ft2': 0.0, 'yd2': 0}
+    if positions_required <= 0:
+        return out
+    per_row = math.ceil(positions_required / rows)
+    out['per_row'] = per_row
+    out['positions'] = per_row * rows
+    out['crates'] = per_row * rows * stack
+    out['fab_w'] = rows * MODULE_WID + 2 * height + 2 * wrap
+    out['fab_l'] = per_row * MODULE_LEN + 2 * wrap
+    out['raw_ft2'] = out['fab_w'] * out['fab_l']
+    out['ft2'] = out['raw_ft2'] * (1 + waste_pct / 100.0)
+    out['yd2'] = math.ceil(out['ft2'] / 9)
+    return out
+
+
 # ══════════════════════════════════════════════════════════════════
 #  GITHUB DETAIL SHEET CONFIG  — update GITHUB_BRANCH when you
 #  cut a new branch; everything else stays the same.
@@ -1871,7 +1918,10 @@ def index():
         ptrow_method       = request.form.get('ptrow_method', 'volume')  # 'volume' | 'flow'
         ptrow_crate_vol    = round(MODULE_WID * MODULE_LEN * layer_heights[0] * void_ratio, 4)
         ptrow_layer_ht     = layer_heights[0]
-        ptrow_wrap_ext     = 1.5
+        ptrow_layers       = ptrow_stack_layers(request.form.get('ptrow_layers', 1), layers)
+        ptrow_rows         = ptrow_row_count(request.form.get('ptrow_rows', 1))
+        ptrow_pos_vol      = round(MODULE_WID * MODULE_LEN * layer_heights[ptrow_layers - 1] * void_ratio, 4)
+        ptrow_positions_req = 0
         FLOW_COEFF         = 0.464   # CFS per crate per Wavin PT-ROW™ Sizing Guidance
 
         ptrow_areas      = []
@@ -1888,9 +1938,10 @@ def index():
                 ptrow_flow_areas.append({
                     'label':    lbl_val or f'Area {fi+1}',
                     'cfs':      cfs_val,
-                    'n_crates': nc,
+                    'n_crates': nc * ptrow_layers,
                 })
-                ptrow_total_crates += nc
+                # Flow-based: no flow credit for stacking, so nc is the footprint count
+                ptrow_positions_req += nc
                 fi += 1
         else:
             # Volume-based: # crates = CEILING(WQV × pct% ÷ crate_vol)
@@ -1900,31 +1951,24 @@ def index():
                 pct_val = float(request.form.get(f'ptrow_pct_{idx}', 10) or 10)
                 lbl_val = request.form.get(f'ptrow_label_{idx}', f'Area {idx+1}').strip() or f'Area {idx+1}'
                 pt_vol  = round(wqv_val * pct_val / 100.0, 2)
-                nc      = math.ceil(pt_vol / ptrow_crate_vol) if ptrow_crate_vol > 0 else 0
+                nc      = math.ceil(pt_vol / ptrow_pos_vol) if ptrow_pos_vol > 0 else 0
                 ptrow_areas.append({
                     'label': lbl_val, 'wqv': wqv_val, 'pct': pct_val,
-                    'pt_vol': pt_vol, 'n_crates': nc,
+                    'pt_vol': pt_vol, 'n_crates': nc * ptrow_layers,
                 })
-                ptrow_total_crates += nc
+                ptrow_positions_req += nc
                 idx += 1
 
         # Woven fabric — taco wrap: bottom + 2 long sides + 1 back end
-        # Single sheet laid flat then wrapped:
-        #   fabric_width  = crate_width  + 2×layer_ht + 2×wrap_ext  (bottom + up both sides + overlap to secure)
-        #   fabric_length = row_length   + 2×wrap_ext                (length + back end overlap + front tuck)
-        if ptrow_enabled and ptrow_total_crates > 0:
-            _ptrow_row_len   = ptrow_total_crates * MODULE_LEN
-            _ptrow_fab_w     = MODULE_WID + 2*ptrow_layer_ht + 2*ptrow_wrap_ext
-            _ptrow_fab_l     = _ptrow_row_len + 2*ptrow_wrap_ext
-            _ptrow_fab_raw   = _ptrow_fab_w * _ptrow_fab_l
-            _ptrow_fab_ft2   = _ptrow_fab_raw * (1 + geoWaste/100.0)
-            ptrow_woven_yd2  = math.ceil(_ptrow_fab_ft2 / 9)
-            ptrow_woven_ft2  = round(_ptrow_fab_ft2, 1)
-        else:
-            _ptrow_fab_raw   = 0.0
-            ptrow_woven_yd2  = 0
-            ptrow_woven_ft2  = 0.0
-            ptrow_crate_vol  = round(ptrow_crate_vol, 4)
+        #   fabric_width  = rows×crate_width + 2×stack_ht + 2×wrap_ext
+        #   fabric_length = positions_per_row×crate_length + 2×wrap_ext
+        _ptl = ptrow_layout(ptrow_positions_req if ptrow_enabled else 0,
+                            ptrow_layers, ptrow_rows, layer_heights, geoWaste)
+        ptrow_total_crates = _ptl['crates']
+        _ptrow_fab_raw     = _ptl['raw_ft2']
+        ptrow_woven_yd2    = _ptl['yd2']
+        ptrow_woven_ft2    = round(_ptl['ft2'], 1)
+        ptrow_crate_vol    = round(ptrow_crate_vol, 4)
 
         stage_storage = None
         if include_stage_storage:
@@ -2083,6 +2127,9 @@ def index():
             'ptrow_flow_areas':    ptrow_flow_areas,
             'ptrow_total_crates':  ptrow_total_crates,
             'ptrow_woven_yd2':     ptrow_woven_yd2,
+            'ptrow_layers':        ptrow_layers,
+            'ptrow_rows':          ptrow_rows,
+            'ptrow_tank_layers':   layers,
             'ptrow_woven_ft2':     ptrow_woven_ft2,
             'cad_table':           cad_table,
         }
@@ -4478,6 +4525,8 @@ def calc_tank(t):
     ptrow_method       = t.get('ptrow_method', 'volume')
     ptrow_areas        = t.get('ptrow_areas', [])
     ptrow_flow_areas   = t.get('ptrow_flow_areas', [])
+    ptrow_layers_req   = t.get('ptrow_layers', 1)
+    ptrow_rows_req     = t.get('ptrow_rows', 1)
     FLOW_COEFF         = 0.464
 
     layer_heights   = cd['layer_heights']
@@ -4594,29 +4643,28 @@ def calc_tank(t):
 
     # ── PT-ROW™ fabric (taco wrap: bottom + 2 long sides + back end) ──
     _ptrow_layer_ht  = layer_heights[0]
-    _ptrow_wrap_ext  = 1.5
     _ptrow_crate_vol = round(MODULE_WID * MODULE_LEN * _ptrow_layer_ht * void_ratio, 4)
+    ptrow_layers     = ptrow_stack_layers(ptrow_layers_req, layers)
+    ptrow_rows       = ptrow_row_count(ptrow_rows_req)
+    _ptrow_pos_vol   = round(MODULE_WID * MODULE_LEN * layer_heights[ptrow_layers - 1] * void_ratio, 4)
 
-    ptrow_total_crates = 0
+    ptrow_positions_req = 0
     if ptrow_enabled:
         if ptrow_method == 'flow' and ptrow_flow_areas:
             for area in ptrow_flow_areas:
                 cfs = float(area.get('cfs', 0) or 0)
-                ptrow_total_crates += math.ceil(cfs / FLOW_COEFF) if FLOW_COEFF > 0 else 0
+                ptrow_positions_req += math.ceil(cfs / FLOW_COEFF) if FLOW_COEFF > 0 else 0
         elif ptrow_areas:
             for area in ptrow_areas:
                 wqv = float(area.get('wqv', 0) or 0)
                 pct = float(area.get('pct', 10) or 10)
                 # Round to 2 dp BEFORE ceil — matches single-tank index() (pt_vol = round(..., 2))
                 pt_vol = round(wqv * pct / 100.0, 2)
-                ptrow_total_crates += math.ceil(pt_vol / _ptrow_crate_vol) if _ptrow_crate_vol > 0 else 0
+                ptrow_positions_req += math.ceil(pt_vol / _ptrow_pos_vol) if _ptrow_pos_vol > 0 else 0
 
-    if ptrow_enabled and ptrow_total_crates > 0:
-        _fab_w          = MODULE_WID + 2*_ptrow_layer_ht + 2*_ptrow_wrap_ext
-        _fab_l          = ptrow_total_crates * MODULE_LEN + 2*_ptrow_wrap_ext
-        ptrow_woven_yd2 = math.ceil(_fab_w * _fab_l * (1 + geoWaste/100.0) / 9)
-    else:
-        ptrow_woven_yd2 = 0
+    _ptl = ptrow_layout(ptrow_positions_req, ptrow_layers, ptrow_rows, layer_heights, geoWaste)
+    ptrow_total_crates = _ptl['crates']
+    ptrow_woven_yd2    = _ptl['yd2']
 
     # ── PVC / Geomembrane liner ────────────────────────────────────────
     # geoTank / geoStone already include the geotextile waste %, so it is
@@ -4735,6 +4783,9 @@ def calc_tank(t):
         'ptrow_flow_areas':   ptrow_flow_areas,
         'ptrow_total_crates': ptrow_total_crates,
         'ptrow_woven_yd2':    ptrow_woven_yd2,
+        'ptrow_layers':       ptrow_layers,
+        'ptrow_rows':         ptrow_rows,
+        'ptrow_per_row':      _ptl['per_row'],
         'ptrow_crate_vol':    _ptrow_crate_vol,
         'ptrow_layer_ht':     round(_ptrow_layer_ht, 4),
         # Geogrid
@@ -7436,6 +7487,7 @@ def multi_download_tank_summary():
             # PT-ROW pre-treatment (if applicable)
             if r.get('ptrow_enabled') and r.get('ptrow_total_crates', 0) > 0:
                 _acc('PT-ROW\u2122 Pre-Treatment Crates', f"{r['ptrow_total_crates']:,}")
+                _acc('PT-ROW\u2122 Layout', f"{r.get('ptrow_layers', 1)}-layer, {r.get('ptrow_rows', 1)} row(s) x {r.get('ptrow_per_row', 0)} long")
                 if r.get('ptrow_woven_yd2', 0) > 0:
                     _acc('PT-ROW\u2122 Woven Monofilament Geotextile', f"{r['ptrow_woven_yd2']:,.1f} yd\u00b2")
             # Biaxial geogrid (if applicable)
@@ -9684,8 +9736,9 @@ def download_quote():
       else:
           _q_layer_heights = EX_LAYER_HEIGHTS
           _q_void_ratio    = 0.92633
-      _q_ptrow_ht  = _q_layer_heights[0]
-      _q_ptrow_vol = MODULE_WID * MODULE_LEN * _q_ptrow_ht * _q_void_ratio
+      _q_ptrow_layers = ptrow_stack_layers(request.form.get('ptrow_layers', 1), layers)
+      _q_ptrow_rows   = ptrow_row_count(request.form.get('ptrow_rows', 1))
+      _q_ptrow_vol = round(MODULE_WID * MODULE_LEN * _q_layer_heights[_q_ptrow_layers - 1] * _q_void_ratio, 4)
 
       ptrow_enabled_q = request.form.get('ptrow_enabled', '0') == '1'
       ptrow_method_q  = request.form.get('ptrow_method', 'volume')
@@ -9702,12 +9755,12 @@ def download_quote():
           while f'ptrow_wqv_{idx}' in request.form:
               wqv = float(request.form.get(f'ptrow_wqv_{idx}', 0) or 0)
               pct = float(request.form.get(f'ptrow_pct_{idx}', 10) or 10)
-              ptrow_total_q += math.ceil((wqv * pct / 100.0) / _q_ptrow_vol) if _q_ptrow_vol > 0 else 0
+              ptrow_total_q += math.ceil(round(wqv * pct / 100.0, 2) / _q_ptrow_vol) if _q_ptrow_vol > 0 else 0
               idx += 1
 
-      _ptrow_fab_w   = MODULE_WID + 2*_q_ptrow_ht + 2*1.5
-      _ptrow_fab_l   = (ptrow_total_q * MODULE_LEN) + 2*1.5
-      ptrow_woven_q  = math.ceil(_ptrow_fab_w * _ptrow_fab_l * (1 + geoWaste/100.0) / 9) if ptrow_enabled_q and ptrow_total_q > 0 else 0
+      # ptrow_total_q = footprint positions required
+      ptrow_woven_q  = ptrow_layout(ptrow_total_q if ptrow_enabled_q else 0, _q_ptrow_layers,
+                                    _q_ptrow_rows, _q_layer_heights, geoWaste)['yd2']
 
       config_label = f'{config}-{layers}'   # e.g. SC-5
       generated_str = datetime.datetime.now().strftime('%m/%d/%Y')
