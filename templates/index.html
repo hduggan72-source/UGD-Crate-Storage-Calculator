@@ -2194,7 +2194,7 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                             </tbody>
                             <tfoot>
                                 <tr style="background:rgba(124,58,237,0.18);font-weight:bold;">
-                                    <td colspan="4" style="padding:6px 8px;">TOTAL PT-ROW™ CRATES</td>
+                                    <td colspan="4" style="padding:6px 8px;">TOTAL PT-ROW™ CRATES INSTALLED</td>
                                     <td style="text-align:right;padding:6px 8px;color:#7c3aed;" id="ptrowTotalCrates">0</td>
                                     <td></td>
                                 </tr>
@@ -2230,7 +2230,7 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                             </tbody>
                             <tfoot>
                                 <tr style="background:rgba(124,58,237,0.18);font-weight:bold;">
-                                    <td colspan="3" style="padding:6px 8px;">TOTAL PT-ROW™ CRATES</td>
+                                    <td colspan="3" style="padding:6px 8px;">TOTAL PT-ROW™ CRATES INSTALLED</td>
                                     <td style="text-align:right;padding:6px 8px;color:#7c3aed;" id="ptrowTotalCratesFlow">0</td>
                                     <td></td>
                                 </tr>
@@ -2362,7 +2362,21 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                             return rows.reduce(function(s, r) { return s + calcRow(r).nPos; }, 0);
                         }
 
+                        // Totals show INSTALLED crates (rows padded to equal length), the same
+                        // figure as the layout line and app.py ptrow_total_crates.
+                        function updateTotals() {
+                            var volPos  = rows.reduce(function(s, r) { return s + calcRow(r).nPos; }, 0);
+                            var flowPos = flowRows.reduce(function(s, r) {
+                                return s + Math.ceil((parseFloat(r.cfs) || 0) / FLOW_COEFF);
+                            }, 0);
+                            var volEl  = document.getElementById('ptrowTotalCrates');
+                            var flowEl = document.getElementById('ptrowTotalCratesFlow');
+                            if (volEl)  volEl.textContent  = layoutFor(volPos).crates;
+                            if (flowEl) flowEl.textContent = layoutFor(flowPos).crates;
+                        }
+
                         function updateFabric() {
+                            updateTotals();
                             var positions = requiredPositions();
                             var fabResult = document.getElementById('ptrowFabricResult');
                             var line      = document.getElementById('ptrowLayoutLine');
@@ -2415,7 +2429,6 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                                 tbody.appendChild(tr);
                             }
 
-                            var totalCrates = 0;
                             flowRows.forEach(function(r, i) {
                                 var tr   = tbody.children[i];
                                 var lblE = tr.querySelector('.pf-lbl');
@@ -2425,7 +2438,6 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                                 var delE = tr.querySelector('.pf-del');
                                 var raw  = FLOW_COEFF > 0 ? r.cfs / FLOW_COEFF : 0;
                                 var nc   = FLOW_COEFF > 0 ? Math.ceil(r.cfs / FLOW_COEFF) : 0;
-                                totalCrates += nc * _stack;
 
                                 if (document.activeElement !== lblE) lblE.value = r.label;
                                 if (document.activeElement !== cfsE) cfsE.value = r.cfs || '';
@@ -2446,19 +2458,15 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                                     : '';
                             });
 
-                            var totEl = document.getElementById('ptrowTotalCratesFlow');
-                            if (totEl) totEl.textContent = totalCrates;
                             updateFabric();
                             syncPtrowHidden();
                         }
 
                         function updateFlowOutputs() {
                             var tbody = document.getElementById('ptrowFlowRows');
-                            var total = 0;
                             flowRows.forEach(function(r, i) {
                                 var raw = FLOW_COEFF > 0 ? r.cfs / FLOW_COEFF : 0;
                                 var nc  = FLOW_COEFF > 0 ? Math.ceil(r.cfs / FLOW_COEFF) : 0;
-                                total  += nc * _stack;
                                 var tr  = tbody ? tbody.children[i] : null;
                                 if (tr) {
                                     var rawE = tr.querySelector('.pf-raw');
@@ -2467,8 +2475,6 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                                     if (ncE)  ncE.textContent  = nc * _stack;
                                 }
                             });
-                            var totEl = document.getElementById('ptrowTotalCratesFlow');
-                            if (totEl) totEl.textContent = total;
                             updateFabric();
                             syncPtrowHidden();
                         }
@@ -2533,10 +2539,8 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                             }
 
                             // ── Update each row's values and wire handlers ─────────────
-                            var totalCrates = 0;
                             rows.forEach(function(r, i) {
                                 var c   = calcRow(r);
-                                totalCrates += c.nCrates;
                                 var tr  = tbody.children[i];
                                 tr.style.background = i % 2 === 0 ? 'transparent' : 'rgba(124,58,237,0.05)';
 
@@ -2624,18 +2628,14 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                                 }
                             });
 
-                            window.updateOutputs(totalCrates);
+                            window.updateOutputs(true);   // row cells already filled
                         }
 
                         // ── Update only the calculated totals + fabric ─────────────────
                         // Called on every WQV/pct keystroke — never touches input elements.
-                        window.updateOutputs = function(knownTotal) {
-                            var totalCrates = 0;
-                            if (knownTotal !== undefined) {
-                                totalCrates = knownTotal;
-                            } else {
-                                rows.forEach(function(r) { totalCrates += calcRow(r).nCrates; });
-                                // Also update per-row output cells
+                        window.updateOutputs = function(cellsDone) {
+                            if (!cellsDone) {
+                                // Update per-row output cells
                                 var tbody = document.getElementById('ptrowRows');
                                 rows.forEach(function(r, i) {
                                     var c  = calcRow(r);
@@ -2647,9 +2647,6 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                                     if (nc) nc.textContent = c.nCrates;
                                 });
                             }
-
-                            var totalEl = document.getElementById('ptrowTotalCrates');
-                            if (totalEl) totalEl.textContent = totalCrates;
 
                             updateFabric();
 
@@ -2728,6 +2725,17 @@ HS-25: min cover SC = 2.5 ft | EX = 1.83 ft">?</span>
                             }
                             if (rows.length === 0) rows.push({ label: 'Area 1', wqv: 0, pct: 10 });
                             if (flowRows.length === 0) flowRows.push({ label: 'Area 1', cfs: 0 });
+                            // Cap against the IMPORTED tank, not the results on screen
+                            // (importProject() has already put its fields in the form).
+                            var cfg = d.config || document.getElementById('modelType').value;
+                            LAYER_HTS   = cfg === 'SC' ? [1.394, 2.707, 4.019] : [1.509, 3.018, 4.528];
+                            VOID_RATIO  = cfg === 'SC' ? 0.95486 : 0.92633;
+                            TANK_LAYERS = parseInt(d.layers, 10) || parseInt(document.getElementById('layers').value, 10) || 1;
+                            var layerSel = document.getElementById('ptrowLayers');
+                            layerSel.innerHTML = '';
+                            for (var n = 1; n <= Math.min(TANK_LAYERS, 3); n++) {
+                                layerSel.add(new Option(String(n), String(n)));
+                            }
                             _stack = Math.max(1, Math.min(parseInt(d.ptrow_layers, 10) || 1, 3, TANK_LAYERS));
                             _nRows = Math.max(1, parseInt(d.ptrow_rows, 10) || 1);
                             document.getElementById('ptrowLayers').value   = _stack;

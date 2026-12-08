@@ -1065,7 +1065,7 @@
                         <tbody id="ptrowTableBody"></tbody>
                         <tfoot>
                             <tr style="background:rgba(124,58,237,0.15);font-weight:bold;">
-                                <td colspan="4" style="padding:4px 6px;">TOTAL PT-ROW™ CRATES</td>
+                                <td colspan="4" style="padding:4px 6px;">TOTAL PT-ROW™ CRATES INSTALLED</td>
                                 <td style="padding:4px 6px;text-align:right;color:#7c3aed;" id="ptrowTotalCratesEditor">0</td>
                                 <td></td>
                             </tr>
@@ -1095,7 +1095,7 @@
                         <tbody id="ptrowFlowTableBody"></tbody>
                         <tfoot>
                             <tr style="background:rgba(124,58,237,0.15);font-weight:bold;">
-                                <td colspan="3" style="padding:4px 6px;">TOTAL PT-ROW™ CRATES</td>
+                                <td colspan="3" style="padding:4px 6px;">TOTAL PT-ROW™ CRATES INSTALLED</td>
                                 <td style="padding:4px 6px;text-align:right;color:#7c3aed;" id="ptrowTotalCratesFlowEditor">0</td>
                                 <td></td>
                             </tr>
@@ -3051,6 +3051,11 @@ function mtPtrowSyncLayerOptions() {
     Array.from(sel.options).forEach(o => { o.disabled = parseInt(o.value, 10) > tank; });
     if (parseInt(sel.value, 10) > tank) sel.value = String(Math.min(tank, 3));
 }
+// Installed crates = rows padded to equal length (same as app.py ptrow_layout()).
+function mtPtrowInstalled(positions) {
+    const nRows = mtPtrowRowCount();
+    return Math.ceil(positions / nRows) * nRows * mtPtrowStack();
+}
 function mtPtrowShowFabric(positions) {
     const fabEl = document.getElementById('ptrowFabricInfo');
     if (!fabEl) return;
@@ -3114,7 +3119,7 @@ function renderPtrowFlowTable() {
         delE.innerHTML = window._ptrowFlowAreas.length > 1
             ? `<button type="button" onclick="removePtrowFlowAreaMt(${i})" style="background:#ef4444;color:#fff;border:none;border-radius:3px;padding:1px 5px;cursor:pointer;font-size:10px;">✕</button>` : '';
     });
-    setEl('ptrowTotalCratesFlowEditor', total * stack);
+    setEl('ptrowTotalCratesFlowEditor', mtPtrowInstalled(total));
     mtPtrowShowFabric(total);
     saveDraft();
 }
@@ -3228,7 +3233,7 @@ function updatePtrowOutputs() {
         if (ncEl) ncEl.textContent = nPos * stack;
     });
 
-    setEl('ptrowTotalCratesEditor', positions * stack);
+    setEl('ptrowTotalCratesEditor', mtPtrowInstalled(positions));
     // The flow table owns the fabric box while Flow-Based is active
     if (window._mtPtrowMethod !== 'flow') mtPtrowShowFabric(positions);
     saveDraft();
