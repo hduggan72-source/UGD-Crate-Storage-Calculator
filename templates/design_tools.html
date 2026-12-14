@@ -157,13 +157,19 @@
             display: block;
             position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
             z-index: 5;
-            max-width: calc(100% - 24px);
+            width: max-content; max-width: calc(100% - 24px);
             background: var(--card); color: var(--text);
             border: 1px solid var(--border); border-radius: 10px;
             box-shadow: 0 4px 18px rgba(0,0,0,0.35);
             padding: 8px 10px;
             opacity: 0.96;
         }
+        #scb_fs_handle {
+            cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
+            text-align: center; font-size: 11px; color: var(--muted);
+            margin: -2px 0 6px; padding: 2px 0; letter-spacing: 0.12em;
+        }
+        #scb_fs_handle.dragging { cursor: grabbing; }
         #scb_fs_toolbar .scb-fs-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center; }
         #scb_fs_toolbar .calc-btn { width: auto; margin-top: 0; padding: 6px 12px; white-space: nowrap; }
         #scb_fs_toolbar input[type=number] { width: 120px; margin: 0; padding: 6px 8px; }
@@ -1579,6 +1585,7 @@
                     <canvas id="scb_canvas" width="900" height="600" style="display:block; cursor:crosshair;"></canvas>
                 </div>
                 <div id="scb_fs_toolbar">
+                    <div id="scb_fs_handle" title="Drag to move the toolbar (double-tap to reset)">&#8942;&#8942;&#8942; drag &#8942;&#8942;&#8942;</div>
                     <div class="scb-fs-row">
                         <button type="button" class="calc-btn secondary" onclick="scbStartScale()">Set Scale</button>
                         <input type="number" step="any" min="0" id="scb_fs_dist" class="calc-input" placeholder="Real distance (ft)" aria-label="Real distance in feet">
@@ -4991,7 +4998,7 @@
         res.classList.toggle('scb-fs', on);
         if (btn) btn.innerHTML = on ? '&#10005; Exit Full Screen' : '&#9974; Full Screen';
         // Viewer size changed — re-fit the canvas display.
-        requestAnimationFrame(function () { scbApplyZoom(); });
+        requestAnimationFrame(function () { scbApplyZoom(); scbFsClampToolbar(); });
     }
     document.addEventListener('keydown', function (e) {
         const res = document.getElementById('scb_results');
@@ -5228,6 +5235,73 @@
         scbFinishScale();
     }
 
+    // ── Draggable toolbar (pointer events: mouse, pen and touch) ──
+    // Starts centered at the bottom (pure CSS). The first drag converts it to
+    // explicit left/top px; position is kept while the page is open and is
+    // re-clamped whenever it could fall off-screen.
+    function scbFsClampToolbar() {
+        const tb = document.getElementById('scb_fs_toolbar');
+        const host = document.getElementById('scb_results');
+        if (!tb || !host || !tb.dataset.moved) return;
+        const hw = host.clientWidth, hh = host.clientHeight;
+        const w = tb.offsetWidth, h = tb.offsetHeight;
+        const x = Math.min(Math.max(0, parseFloat(tb.style.left) || 0), Math.max(0, hw - w));
+        const y = Math.min(Math.max(0, parseFloat(tb.style.top) || 0), Math.max(0, hh - h));
+        tb.style.left = x + 'px';
+        tb.style.top = y + 'px';
+    }
+    function scbFsResetToolbar() {
+        const tb = document.getElementById('scb_fs_toolbar');
+        if (!tb) return;
+        delete tb.dataset.moved;
+        tb.style.left = tb.style.top = tb.style.bottom = tb.style.transform = '';
+    }
+    (function scbFsInitDrag() {
+        const handle = document.getElementById('scb_fs_handle');
+        const tb = document.getElementById('scb_fs_toolbar');
+        const host = document.getElementById('scb_results');
+        if (!handle || !tb || !host) return;
+        let dx = 0, dy = 0, pid = null, moved = false, lastTap = 0;
+        handle.addEventListener('pointerdown', function (e) {
+            if (e.button !== undefined && e.button !== 0) return;
+            const r = tb.getBoundingClientRect(), hr = host.getBoundingClientRect();
+            if (!tb.dataset.moved) {                       // leave the CSS-centered layout
+                tb.dataset.moved = '1';
+                tb.style.transform = 'none';
+                tb.style.bottom = 'auto';
+                tb.style.left = (r.left - hr.left) + 'px';
+                tb.style.top = (r.top - hr.top) + 'px';
+            }
+            dx = e.clientX - r.left; dy = e.clientY - r.top;
+            pid = e.pointerId; moved = false;
+            handle.setPointerCapture(pid);
+            handle.classList.add('dragging');
+            e.preventDefault();
+        });
+        handle.addEventListener('pointermove', function (e) {
+            if (pid === null || e.pointerId !== pid) return;
+            const hr = host.getBoundingClientRect();
+            moved = true;
+            tb.style.left = (e.clientX - dx - hr.left) + 'px';
+            tb.style.top = (e.clientY - dy - hr.top) + 'px';
+            scbFsClampToolbar();
+        });
+        function end(e) {
+            if (pid === null || (e && e.pointerId !== pid)) return;
+            try { handle.releasePointerCapture(pid); } catch (err) {}
+            pid = null;
+            handle.classList.remove('dragging');
+            // Double-tap (touch doesn't reliably fire dblclick) resets to the default spot.
+            if (e && e.type === 'pointerup' && !moved) {
+                const now = Date.now();
+                if (now - lastTap < 400) { scbFsResetToolbar(); lastTap = 0; } else lastTap = now;
+            }
+        }
+        handle.addEventListener('pointerup', end);
+        handle.addEventListener('pointercancel', end);
+        window.addEventListener('resize', scbFsClampToolbar);
+    })();
+
     // ── Full-screen compact tank editor ──
     // Thin mirror of the left-panel editor: every change is written into the
     // normal scb_* fields and routed through scbEditorChanged(), so there is
@@ -5241,6 +5315,7 @@
         btn.setAttribute('aria-expanded', open ? 'true' : 'false');
         btn.innerHTML = open ? '&#9998; Hide Editor &#9652;' : '&#9998; Edit Tank &#9662;';
         if (open) scbFsSync();
+        requestAnimationFrame(scbFsClampToolbar);
     }
     function scbFsSet(id, v) {
         const el = document.getElementById(id);
