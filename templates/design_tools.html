@@ -167,6 +167,19 @@
         #scb_fs_toolbar .scb-fs-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center; }
         #scb_fs_toolbar .calc-btn { width: auto; margin-top: 0; padding: 6px 12px; white-space: nowrap; }
         #scb_fs_toolbar input[type=number] { width: 120px; margin: 0; padding: 6px 8px; }
+        #scb_fs_editor {
+            display: none; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);
+        }
+        #scb_fs_editor.open { display: block; }
+        #scb_fs_editor .scb-fs-grid { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; justify-content: center; }
+        #scb_fs_editor .scb-fs-grid > div { display: flex; flex-direction: column; }
+        #scb_fs_editor label { margin: 0 0 2px; font-size: 11px; }
+        #scb_fs_editor input, #scb_fs_editor select { margin: 0; padding: 6px 8px; width: auto; }
+        #scb_fs_editor input.scb-fs-num { width: 76px; }
+        #scb_fs_editor input.scb-fs-label { width: 150px; }
+        #scb_fs_editor select { max-width: 170px; }
+        #scb_fs_editor .calc-btn { padding: 6px 10px; }
+        #scb_fs_rowhint { font-size: 11px; color: var(--muted); text-align: center; margin-top: 4px; display: none; }
         #scb_fs_status { font-size: 12px; color: var(--muted); text-align: center; margin-top: 6px; }
         #scb_results.scb-fs #scb_output,
         #scb_results.scb-fs #scb_empty { display: none; }
@@ -1571,6 +1584,25 @@
                         <input type="number" step="any" min="0" id="scb_fs_dist" class="calc-input" placeholder="Real distance (ft)" aria-label="Real distance in feet">
                         <button type="button" class="calc-btn" onclick="scbFsFinishScale()">Set Distance</button>
                         <button type="button" class="calc-btn secondary" onclick="scbAddTank()">+ Add Tank</button>
+                        <button type="button" class="calc-btn secondary" id="scb_fs_edit_btn" onclick="scbFsToggleEditor()" aria-expanded="false">&#9998; Edit Tank &#9662;</button>
+                    </div>
+                    <div id="scb_fs_editor">
+                        <div class="scb-fs-grid">
+                            <div><label for="scb_fs_pick">Tank</label><select id="scb_fs_pick" onchange="if (this.value) scbSelectTank(this.value)"></select></div>
+                            <div><label for="scb_fs_label">Label</label><input type="text" id="scb_fs_label" class="scb-fs-label" oninput="scbFsChanged()"></div>
+                            <div><label for="scb_fs_config">Config</label>
+                                <select id="scb_fs_config" onchange="scbFsChanged()"><option value="SC">SC</option><option value="EX">EX</option></select></div>
+                            <div><label for="scb_fs_layers">Layers</label><select id="scb_fs_layers" onchange="scbFsChanged()"></select></div>
+                            <div><label for="scb_fs_w">Width (ft)</label><input type="number" step="any" min="0" id="scb_fs_w" class="scb-fs-num" oninput="scbFsChanged()"></div>
+                            <div><label for="scb_fs_l">Length (ft)</label><input type="number" step="any" min="0" id="scb_fs_l" class="scb-fs-num" oninput="scbFsChanged()"></div>
+                            <div><label for="scb_fs_rot">Rotation (&deg;)</label><input type="number" step="any" id="scb_fs_rot" class="scb-fs-num" oninput="scbFsChanged()"></div>
+                            <div style="flex-direction:row; gap:4px;">
+                                <button type="button" class="calc-btn secondary" onclick="scbFsRotate(-1)" title="Rotate 90&deg; counter-clockwise">&#8634;</button>
+                                <button type="button" class="calc-btn secondary" onclick="scbFsRotate(1)" title="Rotate 90&deg; clockwise">&#8635;</button>
+                                <button type="button" class="calc-btn" id="scb_fs_delete" style="background:#b91c1c;" onclick="scbDeleteTank()">Delete</button>
+                            </div>
+                        </div>
+                        <div id="scb_fs_rowhint">This tank is built by rows &mdash; edit its rows in the left panel (exit full screen).</div>
                     </div>
                     <div id="scb_fs_status"></div>
                 </div>
@@ -5196,6 +5228,80 @@
         scbFinishScale();
     }
 
+    // ── Full-screen compact tank editor ──
+    // Thin mirror of the left-panel editor: every change is written into the
+    // normal scb_* fields and routed through scbEditorChanged(), so there is
+    // one code path for edits. scbFsSync() reads the active tank back out.
+    function scbFsToggleEditor(force) {
+        const box = document.getElementById('scb_fs_editor');
+        const btn = document.getElementById('scb_fs_edit_btn');
+        if (!box || !btn) return;
+        const open = (typeof force === 'boolean') ? force : !box.classList.contains('open');
+        box.classList.toggle('open', open);
+        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        btn.innerHTML = open ? '&#9998; Hide Editor &#9652;' : '&#9998; Edit Tank &#9662;';
+        if (open) scbFsSync();
+    }
+    function scbFsSet(id, v) {
+        const el = document.getElementById(id);
+        if (el && document.activeElement !== el && el.value !== String(v)) el.value = v;
+    }
+    function scbFsSync() {
+        const pick = document.getElementById('scb_fs_pick');
+        if (!pick) return;
+        // Tank picker
+        pick.innerHTML = '';
+        scbState.tanks.forEach(function (t) {
+            const o = document.createElement('option');
+            o.value = t.id; o.textContent = t.label || 'Tank';
+            if (t.id === scbState.activeId) o.selected = true;
+            pick.appendChild(o);
+        });
+        if (!scbState.tanks.length) {
+            const o = document.createElement('option');
+            o.value = ''; o.textContent = 'New tank (draft)'; pick.appendChild(o);
+        }
+        const isDraft = !scbActive();
+        const t = scbEditTarget();
+        // Layers: mirror the main select's options (incl. SC-only 9/10 hiding)
+        const main = document.getElementById('scb_layers'), fsL = document.getElementById('scb_fs_layers');
+        if (!fsL.options.length) fsL.innerHTML = main.innerHTML;
+        Array.from(fsL.options).forEach(function (o, i) {
+            const m = main.options[i];
+            if (m) { o.hidden = m.hidden; o.disabled = m.disabled; }
+        });
+        scbFsSet('scb_fs_label', t.label);
+        scbFsSet('scb_fs_config', t.config);
+        scbFsSet('scb_fs_layers', t.layers);
+        scbFsSet('scb_fs_w', t.envW);
+        scbFsSet('scb_fs_l', t.envL);
+        scbFsSet('scb_fs_rot', t.rot);
+        const rows = t.mode === 'rows';
+        document.getElementById('scb_fs_w').disabled = rows;
+        document.getElementById('scb_fs_l').disabled = rows;
+        document.getElementById('scb_fs_rowhint').style.display = rows ? 'block' : 'none';
+        document.getElementById('scb_fs_delete').style.display = isDraft ? 'none' : '';
+    }
+    function scbFsChanged() {
+        // Copy toolbar fields into the real editor fields, then reuse its handler.
+        scbSetVal('scb_label', document.getElementById('scb_fs_label').value);
+        const cfg = document.getElementById('scb_fs_config').value;
+        let lv = document.getElementById('scb_fs_layers').value;
+        if (cfg !== 'SC' && parseInt(lv, 10) > 8) lv = '8';   // SC-9 / SC-10 are SC-only
+        scbSetVal('scb_config', cfg);
+        scbSyncSCOnlyLayers();
+        scbSetVal('scb_layers', lv);
+        scbSetVal('scb_env_w', document.getElementById('scb_fs_w').value);
+        scbSetVal('scb_env_l', document.getElementById('scb_fs_l').value);
+        scbSetVal('scb_rot', document.getElementById('scb_fs_rot').value);
+        scbEditorChanged();
+        scbFsSync();
+    }
+    function scbFsRotate(dir) {
+        scbRotate90(dir);
+        scbFsSync();
+    }
+
     // ── TANKS ──
     function scbNewTank(label, cx, cy) {
         return {
@@ -5243,7 +5349,7 @@
         scbRenderTankList();
         scbSyncEditor();
         scbScheduleCalc(0);
-        scbSetStatus('Tank added. Drag it on the plan to position it; edit its size in the left panel (exit full screen).');
+        scbSetStatus('Tank added. Drag it on the plan to position it; use Edit Tank to change its size.');
     }
     function scbSelectTank(id) {
         scbState.activeId = id;
@@ -5281,6 +5387,7 @@
             row.addEventListener('click', function () { scbSelectTank(t.id); });
             box.appendChild(row);
         });
+        scbFsSync();
     }
 
     // ── EDITOR ──
@@ -5319,6 +5426,7 @@
         scbShowMode(t.mode);
         scbRenderRows();
         scbRenderVoidList();
+        scbFsSync();
     }
     // Every editor field routes here: copy fields into the active tank
     // (raw strings — the backend parses them, so a typed 0 stays 0),
