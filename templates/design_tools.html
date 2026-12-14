@@ -123,6 +123,37 @@
             vertical-align: middle;
         }
 
+        /* ── Collapsible calculator picker ── */
+        .calc-nav { transition: width 0.15s ease, min-width 0.15s ease, padding 0.15s ease; }
+        .calc-nav.collapsed {
+            width: 0; min-width: 0; padding: 0; border-right: none; overflow: hidden;
+        }
+        .calc-nav-toggle {
+            flex: 0 0 18px;
+            width: 18px;
+            border: none;
+            border-right: 1px solid var(--border);
+            background: var(--card);
+            color: var(--accent);
+            font-size: 14px;
+            font-weight: bold;
+            cursor: pointer;
+            padding: 0;
+        }
+        .calc-nav-toggle:hover { background: var(--highlight); }
+
+        /* ── Site Concept Builder: full-screen viewer ── */
+        #scb_results.scb-fs {
+            position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+            z-index: 2000;
+            display: flex; flex-direction: column;
+            padding: 10px;
+            overflow: hidden;
+        }
+        #scb_results.scb-fs #scb_canvas_wrap { max-height: none !important; flex: 1; min-height: 0; }
+        #scb_results.scb-fs #scb_output,
+        #scb_results.scb-fs #scb_empty { display: none; }
+
         /* ── MAIN CONTENT AREA ── */
         .calc-main {
             flex: 1;
@@ -431,7 +462,7 @@
 <div class="app-body">
 
     <!-- ══════════════ CALCULATOR PICKER SIDEBAR ══════════════ -->
-    <div class="calc-nav">
+    <div class="calc-nav" id="calcNav">
         <div class="calc-nav-heading">Calculators</div>
         <button class="calc-nav-item active" data-calc="buoyancy" onclick="selectCalc('buoyancy')">
             Buoyancy / Uplift
@@ -480,6 +511,10 @@
             Stepped Perimeter Backfill
         </button>
     </div>
+
+    <!-- Collapse / expand the calculator picker -->
+    <button type="button" class="calc-nav-toggle" id="calcNavToggle" onclick="toggleCalcNav()"
+            title="Hide calculator list" aria-label="Hide calculator list" aria-expanded="true">&lsaquo;</button>
 
     <!-- ══════════════ MAIN: inputs + results, per calculator ══════════════ -->
     <div class="calc-main" id="calcMain">
@@ -1492,6 +1527,9 @@
             </div>
 
             <div class="calc-results" id="scb_results">
+                <div style="display:flex; justify-content:flex-end; margin-bottom:6px;">
+                    <button type="button" id="scb_fs_btn" class="calc-btn secondary" style="padding:4px 12px; margin-top:0; width:auto;" onclick="scbToggleFullscreen()" title="Fill the whole screen with the plan viewer (Esc to exit)">&#9974; Full Screen</button>
+                </div>
                 <div id="scb_zoom_bar" style="display:none; align-items:center; gap:6px; margin-bottom:6px; flex-wrap:wrap;">
                     <span style="font-size:12px; color:var(--muted); margin-right:2px;">Zoom:</span>
                     <button type="button" class="calc-btn secondary" style="padding:4px 10px; min-width:34px; margin-top:0; width:auto;" onclick="scbZoomBy(1/1.25)" title="Zoom out">&minus;</button>
@@ -1841,6 +1879,29 @@
             localStorage.setItem('theme', 'dark');
         }
     });
+
+    // ── Collapsible calculator picker (remembered between visits) ──
+    function setCalcNavCollapsed(collapsed) {
+        const nav = document.getElementById('calcNav');
+        const btn = document.getElementById('calcNavToggle');
+        if (!nav || !btn) return;
+        nav.classList.toggle('collapsed', collapsed);
+        btn.innerHTML = collapsed ? '&rsaquo;' : '&lsaquo;';
+        const label = collapsed ? 'Show calculator list' : 'Hide calculator list';
+        btn.title = label;
+        btn.setAttribute('aria-label', label);
+        btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        // Viewer widths changed — let Site Concept Builder re-fit its canvas.
+        if (typeof scbApplyZoom === 'function') setTimeout(scbApplyZoom, 180);
+    }
+    function toggleCalcNav() {
+        const collapsed = !document.getElementById('calcNav').classList.contains('collapsed');
+        setCalcNavCollapsed(collapsed);
+        try { localStorage.setItem('dtNavCollapsed', collapsed ? '1' : '0'); } catch (e) {}
+    }
+    try {
+        if (localStorage.getItem('dtNavCollapsed') === '1') setCalcNavCollapsed(true);
+    } catch (e) {}
 
     // ── Calculator picker (only 'buoyancy' is live for now) ──
     function selectCalc(name) {
@@ -4861,6 +4922,21 @@
             if (readout) readout.textContent = Math.round(scbState.zoom * 100) + '%';
         }
     }
+    // ── FULL SCREEN VIEWER (CSS overlay — works on iPad Safari, Esc exits) ──
+    function scbToggleFullscreen(force) {
+        const res = document.getElementById('scb_results');
+        const btn = document.getElementById('scb_fs_btn');
+        if (!res) return;
+        const on = (typeof force === 'boolean') ? force : !res.classList.contains('scb-fs');
+        res.classList.toggle('scb-fs', on);
+        if (btn) btn.innerHTML = on ? '&#10005; Exit Full Screen' : '&#9974; Full Screen';
+        // Viewer size changed — re-fit the canvas display.
+        requestAnimationFrame(function () { scbApplyZoom(); });
+    }
+    document.addEventListener('keydown', function (e) {
+        const res = document.getElementById('scb_results');
+        if (e.key === 'Escape' && res && res.classList.contains('scb-fs')) scbToggleFullscreen(false);
+    });
     function scbZoomBy(k) {
         if (!scbState.img) { scbSetStatus('Load a plan first.'); return; }
         scbState.zoom = scbCurrentZoom() * k;
