@@ -151,6 +151,23 @@
             overflow: hidden;
         }
         #scb_results.scb-fs #scb_canvas_wrap { max-height: none !important; flex: 1; min-height: 0; }
+        /* Floating toolbar — only visible in full screen */
+        #scb_fs_toolbar { display: none; }
+        #scb_results.scb-fs #scb_fs_toolbar {
+            display: block;
+            position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
+            z-index: 5;
+            max-width: calc(100% - 24px);
+            background: var(--card); color: var(--text);
+            border: 1px solid var(--border); border-radius: 10px;
+            box-shadow: 0 4px 18px rgba(0,0,0,0.35);
+            padding: 8px 10px;
+            opacity: 0.96;
+        }
+        #scb_fs_toolbar .scb-fs-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center; }
+        #scb_fs_toolbar .calc-btn { width: auto; margin-top: 0; padding: 6px 12px; white-space: nowrap; }
+        #scb_fs_toolbar input[type=number] { width: 120px; margin: 0; padding: 6px 8px; }
+        #scb_fs_status { font-size: 12px; color: var(--muted); text-align: center; margin-top: 6px; }
         #scb_results.scb-fs #scb_output,
         #scb_results.scb-fs #scb_empty { display: none; }
 
@@ -1547,6 +1564,15 @@
                 </div>
                 <div id="scb_canvas_wrap" style="width:100%; max-height:62vh; overflow:auto; background:#0b1220; border:1px solid var(--border); border-radius:8px;">
                     <canvas id="scb_canvas" width="900" height="600" style="display:block; cursor:crosshair;"></canvas>
+                </div>
+                <div id="scb_fs_toolbar">
+                    <div class="scb-fs-row">
+                        <button type="button" class="calc-btn secondary" onclick="scbStartScale()">Set Scale</button>
+                        <input type="number" step="any" min="0" id="scb_fs_dist" class="calc-input" placeholder="Real distance (ft)" aria-label="Real distance in feet">
+                        <button type="button" class="calc-btn" onclick="scbFsFinishScale()">Set Distance</button>
+                        <button type="button" class="calc-btn secondary" onclick="scbAddTank()">+ Add Tank</button>
+                    </div>
+                    <div id="scb_fs_status"></div>
                 </div>
                 <div class="empty-state" id="scb_empty" style="margin-top:8px;">Upload a plan image or PDF to begin &mdash; or drag &amp; drop a PNG / JPEG / PDF onto the viewer.</div>
                 <div id="scb_output" style="margin-top:12px;"></div>
@@ -4875,6 +4901,8 @@
     function scbSetStatus(msg) {
         const el = document.getElementById('scb_status');
         if (el) el.textContent = msg || '';
+        const fs = document.getElementById('scb_fs_status');   // mirror into the full-screen toolbar
+        if (fs) fs.textContent = msg || '';
     }
     function scbActive() {
         return scbState.tanks.find(function (t) { return t.id === scbState.activeId; }) || null;
@@ -5162,6 +5190,12 @@
         scbRedraw();
     }
 
+    // Full-screen toolbar's Set Distance: hand its value to the normal flow.
+    function scbFsFinishScale() {
+        document.getElementById('scb_scale_dist').value = document.getElementById('scb_fs_dist').value;
+        scbFinishScale();
+    }
+
     // ── TANKS ──
     function scbNewTank(label, cx, cy) {
         return {
@@ -5209,7 +5243,7 @@
         scbRenderTankList();
         scbSyncEditor();
         scbScheduleCalc(0);
-        scbSetStatus('Tank added. Edit it on the left; drag it on the plan to position it.');
+        scbSetStatus('Tank added. Drag it on the plan to position it; edit its size in the left panel (exit full screen).');
     }
     function scbSelectTank(id) {
         scbState.activeId = id;
