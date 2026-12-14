@@ -1541,6 +1541,23 @@
                             </div>
                         </div>
                     </div>
+
+                    <div class="section-card" id="scb_elev_card">
+                        <div class="section-card-header">Elevations (this tank)</div>
+                        <div class="section-card-body">
+                            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                                <div><label>Top Surface Elevation (ft)</label><input type="number" step="0.01" id="scb_surface_elev" placeholder="e.g. 850.50" oninput="scbEditorChanged()"></div>
+                                <div><label>Bottom of Tank Elevation (ft)</label><input type="number" step="0.01" id="scb_bottom_elev" placeholder="e.g. 840.00" oninput="scbEditorChanged()"></div>
+                            </div>
+                            <div id="scb_elev_warn" style="display:none; font-size:12px; color:#b91c1c; margin-top:6px;">Bottom of tank is at or above the top surface &mdash; check the elevations.</div>
+                            <div style="font-size:11px; color:#64748b; margin-top:6px; line-height:1.4;">
+                                Optional. Passed through to the Single-Tank and Multi-Tank calculators on JSON export
+                                (their Surface Elevation and Tank Bottom Elevation fields) &mdash; they do not change
+                                the quantities calculated here. Bottom of tank is the bottom of the AquaCell crates,
+                                above the base stone.
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
                 <label class="calc-label" style="margin-top:6px;">Display</label>
@@ -5396,6 +5413,8 @@
             baseStone: '0.333',
             stoneVoid: '0.40',
             geoWaste: '20',
+            surfaceElev: '',     // raw strings, optional — passed through to the
+            bottomElev: '',      // Single/Multi-Tank JSON exports only
             voids: [],           // [{id, label, x0, y0, x1, y1}] tank-local ft,
                                   // grid-snapped — drawn obstructions, never
                                   // sent to the backend calculator (see
@@ -5498,6 +5517,9 @@
         scbSetVal('scb_base_stone', t.baseStone);
         scbSetVal('scb_stone_void', t.stoneVoid);
         scbSetVal('scb_geo_waste', t.geoWaste);
+        scbSetVal('scb_surface_elev', t.surfaceElev);
+        scbSetVal('scb_bottom_elev', t.bottomElev);
+        scbElevWarn(t);
         scbShowMode(t.mode);
         scbRenderRows();
         scbRenderVoidList();
@@ -5521,9 +5543,23 @@
         t.baseStone = scbGetVal('scb_base_stone');
         t.stoneVoid = scbGetVal('scb_stone_void');
         t.geoWaste = scbGetVal('scb_geo_waste');
+        t.surfaceElev = scbGetVal('scb_surface_elev');
+        t.bottomElev = scbGetVal('scb_bottom_elev');
+        scbElevWarn(t);
         scbRenderTankList();
         scbRedraw();
         scbScheduleCalc();
+    }
+    // Blank stays blank (0 is a valid elevation, so test for '' — never falsiness).
+    function scbElev(v) {
+        const s = String(v == null ? '' : v).trim();
+        return (s !== '' && isFinite(Number(s))) ? String(Number(s)) : '';
+    }
+    function scbElevWarn(t) {
+        const el = document.getElementById('scb_elev_warn');
+        if (!el) return;
+        const a = scbElev(t.surfaceElev), b = scbElev(t.bottomElev);
+        el.style.display = (a !== '' && b !== '' && Number(b) >= Number(a)) ? 'block' : 'none';
     }
     function scbRotate90(dir) {
         const t = scbEditTarget();
@@ -6353,7 +6389,7 @@
     }
     // One tank in the Multi-Tank calculator's tank-object shape
     // (multi_tank.html defaultTankData), Complex Shape mode.
-    function scbMultiTankObject(r) {
+    function scbMultiTankObject(r, tk) {
         const ci = r.calculator_import;
         return {
             tank_label: r.label,
@@ -6365,7 +6401,7 @@
             complex_tank_perim: scbNum(ci.complex_tank_perim),
             complex_excav_area: scbNum(ci.complex_excav_area),
             complex_excav_perim: scbNum(ci.complex_excav_perim),
-            surface_elev: '', tank_bottom_elev: '',
+            surface_elev: scbElev(tk && tk.surfaceElev), tank_bottom_elev: scbElev(tk && tk.bottomElev),
             cover_stone: scbNum(r.cover_stone_ft), base_stone: scbNum(r.base_stone_ft),
             perimeter_stone_width: scbNum(r.perimeter_stone_width_ft), stone_void: scbNum(r.stone_void),
             geoWaste: scbNum(r.geo_waste_pct), min_storage: '0',
@@ -6394,7 +6430,7 @@
                 name: proj, num: '', client: '', location: '', site_address: '',
                 estimator: '', estimator_email: '', notes: '',
             },
-            tanks: tanks.map(function (t) { return scbMultiTankObject(t.result); }),
+            tanks: tanks.map(function (t) { return scbMultiTankObject(t.result, t); }),
             // null = "not calculated yet"; the Multi-Tank calculator
             // recalculates on Calculate System.
             results: tanks.map(function () { return null; }),
@@ -6461,7 +6497,7 @@
             // frame as complex_rows) — optional; see voidFields above.
             complex_voids: JSON.stringify(voids.map(function (v) { return [v.x0, v.y0, v.x1, v.y1]; })),
             void_enabled: voids.length ? '1' : '0',
-            surface_elev: '', tank_bottom_elev: '',
+            surface_elev: scbElev(t.surfaceElev), tank_bottom_elev: scbElev(t.bottomElev),
             cover_stone: scbNum(r.cover_stone_ft), base_stone: scbNum(r.base_stone_ft),
             perimeter_stone_width: scbNum(r.perimeter_stone_width_ft), stone_void: scbNum(r.stone_void),
             geoWaste: scbNum(r.geo_waste_pct),
