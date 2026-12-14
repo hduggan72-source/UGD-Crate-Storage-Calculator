@@ -1576,6 +1576,11 @@
                     <button type="button" class="calc-btn secondary" style="flex:1;" onclick="scbExportJSONMulti()" title="All tanks &mdash; import into the Multi-Tank calculator">Export JSON &mdash; Multi-Tank</button>
                     <button type="button" class="calc-btn secondary" style="flex:1;" onclick="scbExportJSONSingle()" title="Selected tank only &mdash; import into the Single-Tank calculator">Export JSON &mdash; Single-Tank</button>
                 </div>
+                <div style="display:flex; gap:8px; margin-top:8px;">
+                    <button type="button" class="calc-btn secondary" style="flex:1;" onclick="scbSaveProject()" title="Save everything (plan, scale, tanks, elevations) so you can reopen and keep editing later">&#128190; Save Project (JSON)</button>
+                    <button type="button" class="calc-btn secondary" style="flex:1;" onclick="scbImportClick()" title="Reopen a saved Site Concept project, or a Single-Tank export">&#128194; Import JSON</button>
+                    <input type="file" id="scb_import_file" accept=".json,application/json" style="display:none;" onchange="scbImportFile(event)">
+                </div>
                 <div id="scb_status" style="font-size:12px; color:var(--muted); margin-top:8px;"></div>
             </div>
 
@@ -6518,6 +6523,182 @@
         scbDownloadJSON(data, 'AquaCell_' + scbFileSafe(proj, 'Project') + '_' + scbFileSafe(r.label, 'Tank') + '_' +
             new Date().toISOString().slice(0, 10) + '.json');
         scbSetStatus('JSON exported for "' + r.label + '" — import it in the Single-Tank calculator.');
+    }
+
+    // ── SAVE / IMPORT PROJECT (full-fidelity, round-trippable) ──
+    // The Single/Multi-Tank exports are one-way (they drop plan position,
+    // rotation, row layout, scale). This file keeps everything needed to
+    // reopen the Site Concept Builder exactly where it was left. Quantities
+    // are NOT stored — every tank is recalculated by the server on import.
+    const SCB_PROJECT_TYPE = 'aquacell_site_concept';
+    const SCB_PROJECT_VERSION = 1;
+    const SCB_TANK_STR_KEYS = ['label', 'config', 'layers', 'mode', 'envW', 'envL', 'perimStone', 'coverStone',
+        'baseStone', 'stoneVoid', 'geoWaste', 'surfaceElev', 'bottomElev'];
+
+    function scbPlanDataUrl() {
+        const cv = scbCanvas();
+        const tmp = document.createElement('canvas');
+        tmp.width = cv.width; tmp.height = cv.height;
+        const ctx = tmp.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, tmp.width, tmp.height);
+        ctx.drawImage(scbState.img, 0, 0, tmp.width, tmp.height);   // plan only — no tank overlay
+        return tmp.toDataURL('image/jpeg', 0.92);
+    }
+    function scbSaveProject() {
+        if (!scbState.img) { scbSetStatus('Load a plan first — the project file includes the plan.'); return; }
+        const cv = scbCanvas();
+        const proj = scbGetVal('scb_project').trim();
+        const tanks = scbState.tanks.map(function (t) {
+            const o = {};
+            SCB_TANK_STR_KEYS.forEach(function (k) { o[k] = t[k]; });
+            o.id = t.id; o.rot = t.rot; o.cx = t.cx; o.cy = t.cy;
+            o.rows = (t.rows || []).map(function (r) { return { n: r.n, off: r.off }; });
+            o.voids = (t.voids || []).map(function (v) { return { id: v.id, label: v.label, x0: v.x0, y0: v.y0, x1: v.x1, y1: v.y1 }; });
+            return o;
+        });
+        const data = {
+            type: SCB_PROJECT_TYPE,
+            version: SCB_PROJECT_VERSION,
+            saved: new Date().toISOString(),
+            project: { name: proj },
+            scale: { px_per_ft: scbState.pxPerFt },
+            plan: { width: cv.width, height: cv.height, data_url: scbPlanDataUrl() },
+            next_tank_num: scbState.nextNum,
+            active_tank_id: scbState.activeId,
+            tanks: tanks,
+        };
+        scbDownloadJSON(data, 'AquaCell_SiteConcept_' + scbFileSafe(proj, 'Project') + '_' +
+            new Date().toISOString().slice(0, 10) + '.json');
+        scbSetStatus('Project saved (' + tanks.length + ' tank' + (tanks.length === 1 ? '' : 's') +
+            '). Reopen it any time with Import JSON.');
+    }
+    function scbImportClick() {
+        document.getElementById('scb_import_file').click();
+    }
+    function scbImportFile(ev) {
+        const input = ev.target;
+        const file = input.files && input.files[0];
+        input.value = '';                       // allow re-importing the same file
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onerror = function () { scbSetStatus('Could not read that file.'); };
+        reader.onload = function (e) {
+            let data;
+            try { data = JSON.parse(e.target.result); }
+            catch (err) { scbSetStatus('That file is not valid JSON.'); return; }
+            if (!data || typeof data !== 'object' || Array.isArray(data)) { scbSetStatus('Unrecognized JSON file.'); return; }
+            if (data.type === SCB_PROJECT_TYPE) scbImportProject(data);
+            else if (typeof data.complex_rows === 'string') scbImportSingleTankExport(data);
+            else if (Array.isArray(data.tanks)) {
+                scbSetStatus('Multi-Tank exports only carry each tank\'s scaled area, not its shape, so they cannot be rebuilt here. ' +
+                    'Use a Site Concept project file (Save Project), or a Single-Tank export.');
+            } else scbSetStatus('Unrecognized JSON file — expected a Site Concept project or a Single-Tank export.');
+        };
+        reader.readAsText(file);
+    }
+    function scbStr(v) { return v == null ? '' : String(v); }
+    function scbFiniteOr(v, d) { const n = Number(v); return (v !== '' && v != null && isFinite(n)) ? n : d; }
+    function scbRowsFromRects(rects) {
+        // Inverse of the backend's rows -> rects: one rect per row, stacked by y.
+        return rects.slice().sort(function (a, b) { return a[1] - b[1]; }).map(function (r) {
+            return { n: String(Math.round((r[2] - r[0]) / SCB_MODULE_WID)),
+                     off: String(Math.round(r[0] / SCB_MODULE_WID)) };
+        });
+    }
+    // Build a tank from untrusted JSON: whitelisted keys only, coerced types.
+    function scbTankFromSaved(src, i, w, h) {
+        const t = scbNewTank(scbStr(src.label) || ('Tank ' + (i + 1)), scbFiniteOr(src.cx, w / 2), scbFiniteOr(src.cy, h / 2));
+        SCB_TANK_STR_KEYS.forEach(function (k) { if (src[k] != null) t[k] = scbStr(src[k]); });
+        if (t.config !== 'SC' && t.config !== 'EX') t.config = 'SC';
+        if (t.mode !== 'rows' && t.mode !== 'envelope') t.mode = 'envelope';
+        if (src.id != null) t.id = scbStr(src.id);
+        t.rot = scbFiniteOr(src.rot, 0);
+        t.rows = Array.isArray(src.rows) ? src.rows.slice(0, SCB_MAX_ROWS).map(function (r) {
+            return { n: scbStr(r && r.n), off: scbStr(r && r.off) };
+        }) : [];
+        t.voids = Array.isArray(src.voids) ? src.voids.map(function (v, j) {
+            return { id: scbStr(v && v.id) || ('scb_v_imp' + i + '_' + j), label: scbStr(v && v.label) || ('Void ' + (j + 1)),
+                     x0: Number(v.x0), y0: Number(v.y0), x1: Number(v.x1), y1: Number(v.y1) };
+        }).filter(function (v) { return [v.x0, v.y0, v.x1, v.y1].every(isFinite) && v.x1 > v.x0 && v.y1 > v.y0; }) : [];
+        return t;
+    }
+    function scbImportProject(data) {
+        if (data.version !== SCB_PROJECT_VERSION) {
+            scbSetStatus('This project file is version ' + data.version + '; this tool reads version ' + SCB_PROJECT_VERSION + '.');
+            return;
+        }
+        const url = data.plan && data.plan.data_url;
+        if (typeof url !== 'string' || !/^data:image\/(png|jpeg);base64,/.test(url) || !Array.isArray(data.tanks)) {
+            scbSetStatus('This project file is missing its plan or tanks and cannot be opened.');
+            return;
+        }
+        if ((scbState.tanks.length || scbState.img) &&
+            !confirm('Replace the current plan and tanks with this saved project?')) return;
+        const img = new Image();
+        img.onerror = function () { scbSetStatus('The plan image inside this project file could not be read.'); };
+        img.onload = function () {
+            if (Math.max(img.width, img.height) > 6000) { scbSetStatus('The plan image in this file is too large.'); return; }
+            scbResetPdf();
+            scbCommitImage(img, Math.max(img.width, img.height), false);   // keep exact saved pixel size
+            const w = img.width, h = img.height;
+            scbState.tanks = data.tanks.map(function (t, i) { return scbTankFromSaved(t || {}, i, w, h); });
+            const ppf = Number(data.scale && data.scale.px_per_ft);
+            scbState.pxPerFt = (isFinite(ppf) && ppf > 0) ? ppf : null;
+            scbState.nextNum = Math.max(scbFiniteOr(data.next_tank_num, 1), scbState.tanks.length + 1);
+            const act = scbStr(data.active_tank_id);
+            scbState.activeId = scbState.tanks.some(function (t) { return t.id === act; }) ? act
+                : (scbState.tanks.length ? scbState.tanks[0].id : null);
+            scbSetVal('scb_project', scbStr(data.project && data.project.name));
+            document.getElementById('scb_scale_status').textContent = scbState.pxPerFt
+                ? 'Scale: ' + scbState.pxPerFt.toFixed(2) + ' px/ft  (restored from project file)' : 'Scale: not set';
+            scbRenderTankList();
+            scbSyncEditor();
+            scbRenderOutput();
+            scbRedraw();
+            scbScheduleCalc(0);
+            scbSetStatus('Project opened: ' + scbState.tanks.length + ' tank' + (scbState.tanks.length === 1 ? '' : 's') +
+                (scbState.pxPerFt ? '.' : ' — scale was not set; set it before adding more.'));
+        };
+        img.src = url;
+    }
+    // Fallback: a Single-Tank JSON (from this tool or the Single-Tank calculator).
+    // Shape comes back exactly (complex_rows); plan position and rotation were never
+    // saved in that file, so the tank is dropped at the middle of the current view.
+    function scbImportSingleTankExport(d) {
+        if (!scbState.img) { scbSetStatus('Load the plan first, then import — a Single-Tank file does not contain the plan.'); return; }
+        if (!scbState.pxPerFt) { scbSetStatus('Set the scale first, then import this Single-Tank file.'); return; }
+        let rects, voids = [];
+        try {
+            rects = JSON.parse(d.complex_rows);
+            if (typeof d.complex_voids === 'string' && d.complex_voids) voids = JSON.parse(d.complex_voids);
+        } catch (err) { scbSetStatus('The shape data in this file could not be read.'); return; }
+        if (!Array.isArray(rects) || !rects.length || !rects.every(function (r) { return Array.isArray(r) && r.length === 4 && r.every(isFinite); })) {
+            scbSetStatus('This Single-Tank file has no usable tank shape (complex_rows).');
+            return;
+        }
+        const c = scbVisibleCenter();
+        const offset = (scbState.tanks.length % 5) * 24;
+        const t = scbNewTank('Imported Tank ' + scbState.nextNum, c.x + offset, c.y + offset);
+        t.config = d.config === 'EX' ? 'EX' : 'SC';
+        t.layers = scbStr(d.layers) || '1';
+        t.mode = 'rows';
+        t.rows = scbRowsFromRects(rects).slice(0, SCB_MAX_ROWS);
+        const map = { perimStone: 'perimeter_stone_width', coverStone: 'cover_stone', baseStone: 'base_stone',
+                      stoneVoid: 'stone_void', geoWaste: 'geoWaste', surfaceElev: 'surface_elev', bottomElev: 'tank_bottom_elev' };
+        Object.keys(map).forEach(function (k) { if (d[map[k]] != null && d[map[k]] !== '') t[k] = scbStr(d[map[k]]); });
+        t.voids = (Array.isArray(voids) ? voids : []).map(function (v, j) {
+            return { id: 'scb_v_imp' + Date.now() + '_' + j, label: 'Void ' + (j + 1), x0: Number(v[0]), y0: Number(v[1]), x1: Number(v[2]), y1: Number(v[3]) };
+        }).filter(function (v) { return [v.x0, v.y0, v.x1, v.y1].every(isFinite) && v.x1 > v.x0 && v.y1 > v.y0; });
+        if (!scbGetVal('scb_project').trim() && d.project_name) scbSetVal('scb_project', scbStr(d.project_name));
+        scbState.draft = null;
+        scbState.nextNum++;
+        scbState.tanks.push(t);
+        scbState.activeId = t.id;
+        scbRenderTankList();
+        scbSyncEditor();
+        scbScheduleCalc(0);
+        scbSetStatus('Single-Tank file imported as "' + t.label + '" (built by rows). Drag it into position.');
     }
 
     // ── EXPORT PNG (plan + tanks + watermark strip) ──
